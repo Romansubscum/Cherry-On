@@ -4,9 +4,9 @@
  * The loader draws no cherry of its own. The hero GlyphCherry renders into the
  * loader's full-screen canvas ("staged") with its assembly intro: every glyph of
  * the real hero cherry bursts from the centre, orbits, and lands on its own slot.
- * When the page is ready the sheet lifts, the cherry glides from the viewport
- * centre to its place in the hero, and GlyphCherry switches back to its own
- * canvas on the same frame, so the last loader frame *is* the hero cherry.
+ * The cherry assembles on its own hero spot; when the page is ready the sheet
+ * lifts away around it and GlyphCherry switches back to its own canvas on the
+ * same frame, so the last loader frame *is* the hero cherry.
  * A third of the glyphs keep circling and land over the next ~15 seconds.
  *
  * Shown on a fresh visit or a reload; skipped when arriving from another page of
@@ -46,8 +46,11 @@
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.scrollTo(0, 0);
 
+  // the canvas's own box, not innerWidth: with a classic scrollbar the two differ, and a
+  // bitmap wider than its box would squeeze the cherry sideways until the handoff
   function size() {
-    vw = window.innerWidth; vh = window.innerHeight;
+    var r = canvas.getBoundingClientRect();
+    vw = r.width || window.innerWidth; vh = r.height || window.innerHeight;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
   }
@@ -96,7 +99,9 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.globalAlpha = ss(0, 0.15, T); ctx.fillStyle = '#e3243f';
-      var d = 3.2 * dpr, s2 = 1.6 * dpr, cx = vw / 2 * dpr, cy = vh / 2 * dpr;
+      // the seed sits where the cherry will stand, so nothing has to travel later
+      var hx = hv && hv.x > 0 ? hv.x : vw / 2, hy = hv && hv.y > 0 ? hv.y : vh / 2;
+      var d = 3.2 * dpr, s2 = 1.6 * dpr, cx = hx * dpr, cy = hy * dpr;
       for (var bi = 0; bi < 6; bi++) ctx.fillRect(cx + ((bi & 1) ? d / 2 : -d / 2) - s2 / 2, cy + ((bi >> 1) - 1) * d - s2 / 2, s2, s2);
       ctx.globalAlpha = 1;
     }
@@ -113,11 +118,9 @@
     }
     var hT = HAND < 0 ? -1 : T - HAND;
 
-    // the cherry sits at the viewport centre, then glides onto its hero spot
-    if (hero && hv) {
-      var e = hT < 0 ? 0 : easeInOut(hT / 1.0);
-      hero.place(vw / 2 + (hv.x - vw / 2) * e, vh / 2 + (hv.y - vh / 2) * e);
-    }
+    // the cherry assembles exactly on its hero spot: the sheet lifts away around it and
+    // nothing moves, so the last loader frame and the first hero frame are the same picture
+    if (hero && hv) hero.place(hv.x, hv.y);
     if (hT >= 0.3 && !revealed) { revealed = true; api.active = false; revealFns.forEach(function (f) { f(); }); revealFns = []; }
     if (hT >= 1.0 && !handed) { handed = true; if (hero) hero.unstage(); }
     if (hT >= 1.12) return finish();

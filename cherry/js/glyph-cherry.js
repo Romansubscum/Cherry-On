@@ -338,7 +338,7 @@
      * slot. About a third are 'late': they circle the cherry as a thin ring and keep
      * landing one by one for ~15s while the orbits slow down, so the cherry settles
      * into its final form instead of switching to it. */
-    var asm = { on: o.assemble && !reduced, tA: -1, speed: 1, k: 1, part: 0 };
+    var asm = { on: o.assemble && !reduced, tA: -1, speed: 1, sp: 1, k: 1, part: 0 };
     var ASM_END = 17.5, ORB_CY = -0.22;
     function frac(x) { return x - Math.floor(x); }
     function assemble(sx, sy, rnd, ri, alpha) {
@@ -811,13 +811,15 @@
       st.yaw = -0.16 + motion * o.spin * 0.36 * Math.sin(t * 0.13) + st.userYaw + st.parX * 0.28 * motion;
       st.pitch = -0.1 + motion * 0.05 * Math.sin(t * 0.09) + st.parY * 0.12 * motion;
       if (asm.on) {
+        asm.speed += (asm.sp - asm.speed) * Math.min(1, dt * 2.5);   // a skip fades back, no sudden change of pace
         asm.tA = asm.tA < 0 ? 0 : asm.tA + dt * asm.speed;
         if (asm.tA > ASM_END) asm.on = false;
         // spins in fast and decelerates into the resting pose
         var spinK = 1 - clamp(asm.tA / 3.6, 0, 1);
         st.yaw += 2.7 * spinK * spinK; st.pitch += 0.2 * spinK * spinK;
-        var vwCss = stage ? stage.canvas.width / dpr : cssW;
-        asm.k = clamp((vwCss * 0.5 - 8) / (ppu * 2.05), 0.62, 1);
+        // orbit scale from the hero's own canvas, staged or not, so the ring keeps its size at the handoff
+        var halfW = Math.min(hox, W - hox) / dpr;
+        asm.k = clamp((halfW - 8) / (ppu * 2.05), 0.62, 1);
       }
       st.wire += (st.wireTarget - st.wire) * Math.min(1, dt * 3.2);
       for (var pi = 0; pi < 5; pi++) st.partA[pi] += (st.partT[pi] - st.partA[pi]) * Math.min(1, dt * 4);
@@ -973,13 +975,15 @@
       // current pose and placement in viewport CSS px, for the page loader handoff
       view: function () {
         var r = canvas.getBoundingClientRect();
-        return { x: r.left + hox / dpr, y: r.top + hoy / dpr, ppu: ppu, ready: built && fontReady, at: asm.on ? asm.tA : 99 };
+        // the browser paints a canvas snapped to whole device pixels, so snap the same way
+        var L = Math.round(r.left * dpr) / dpr, T = Math.round(r.top * dpr) / dpr;
+        return { x: L + hox / dpr, y: T + hoy / dpr, ppu: ppu, ready: built && fontReady, at: asm.on ? asm.tA : 99 };
       },
       // page loader: render into its canvas until handed back
       stage: function (cv) { stage = { canvas: cv, ctx: cv.getContext('2d'), x: 0, y: 0 }; unstageNext = false; },
       place: function (x, y) { if (stage) { stage.x = x; stage.y = y; } },
-      unstage: function () { if (stage) unstageNext = true; asm.speed = 1; },
-      speed: function (k) { asm.speed = k; },
+      unstage: function () { if (stage) unstageNext = true; asm.sp = 1; },
+      speed: function (k) { asm.sp = asm.speed = k; },
       destroy: function () { running = false; io.disconnect(); unsub(); }
     };
     return api;
