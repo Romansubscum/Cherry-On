@@ -79,17 +79,16 @@
     }
 
     var dpr = 1, cw = 0, ch = 0, L = {}, pts = [], lens = [], seriesEnd = 0, total = 0, ghost = [];
-    var shown = 0, playT0 = -1, running = false, raf = 0, visible = false;
+    var shown = 0, playT0 = -1, running = false, raf = 0, visible = false, mark = null;
 
     function priceToY(p) { return L.yLo + (p - L.pLo) / (L.pHi - L.pLo) * (L.yHi - L.yLo); }
     function yToPrice(y) { return L.pLo + (y - L.yLo) / (L.yHi - L.yLo) * (L.pHi - L.pLo); }
     function xAt(i) { return L.x0 + (L.xP - L.x0) * (i / N); }
 
     function layout() {
-      var rect = canvas.getBoundingClientRect();
-      cw = Math.max(1, rect.width); ch = Math.max(1, rect.height);
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+      var f = C.fit(canvas);
+      cw = Math.max(1, f.w); ch = Math.max(1, f.h); dpr = f.dpr;
+      canvas.width = f.W; canvas.height = f.H;
       var narrow = cw < 560;
       L.x0 = cw * 0.05;
       L.xP = cw * (narrow ? 0.56 : 0.64);
@@ -98,6 +97,9 @@
       L.pLo = pMin; L.pHi = pMax;
       L.yLo = L.bottom - 8; L.yHi = ch * (narrow ? 0.56 : 0.5);
       var rA = Math.min(ch * 0.1, (cw - L.xP) * 0.17);
+      // the leaf ends 3.44 radii after the price line: on a phone the drawing moves left, so that its tip stops short of the price tag
+      L.xP = Math.min(L.xP, cw - 83 - rA * 3.44);
+      L.days = (L.xP - L.x0) / 6 < 26 ? 10 : 5;
       pts = [];
       for (var k = 0; k <= N; k++) pts.push([xAt(k), priceToY(S.price[k])]);
       var P = pts[N];
@@ -118,7 +120,26 @@
       lens = [0];
       for (k = 1; k < pts.length; k++) lens.push(lens[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
       total = lens[lens.length - 1];
+      mark = freeSpot();
       draw(shown);
+    }
+    // the RE-CENTRE label goes to the first event with room for it, clear of the price line and the brackets
+    function freeSpot() {
+      var w = 62, h = 12, best = null;
+      for (var q = 1; q < S.ranges.length; q++) {
+        var g = S.ranges[q], x = xAt(g.i0) + 6;
+        for (var side = 0; side < 2; side++) {
+          var y = side ? priceToY(g.c - g.h) + 6 : priceToY(g.c + g.h) - 6, y0 = side ? y : y - h, y1 = y0 + h, clash = 0;
+          for (var i = 0; i <= N; i++) if (pts[i][0] > x - 4 && pts[i][0] < x + w && pts[i][1] > y0 - 4 && pts[i][1] < y1 + 4) clash++;
+          S.ranges.forEach(function (o) {
+            if (xAt(o.i1) < x || xAt(o.i0) > x + w) return;
+            [priceToY(o.c + o.h), priceToY(o.c - o.h)].forEach(function (ly) { if (ly > y0 - 2 && ly < y1 + 2) clash++; });
+          });
+          if (!best || clash < best.clash) best = { x: x, y: y, i: g.i0, below: !!side, clash: clash };
+          if (!clash) return best;
+        }
+      }
+      return best;
     }
     function ellipse(o, c, r, a0, a1, steps) {
       for (var k = 0; k <= steps; k++) {
@@ -144,7 +165,8 @@
     }
 
     function scrollProgress() {
-      var r = section.getBoundingClientRect(), span = r.height - window.innerHeight;
+      // the last screen of the section is spent under the next one, sliding over it
+      var r = section.getBoundingClientRect(), span = r.height - window.innerHeight * (C.Flow && C.Flow.on ? 2 : 1);
       if (span <= 0) return 1;
       return clamp(-r.top / span, 0, 1);
     }
@@ -183,7 +205,9 @@
         if (gy > L.bottom || gy < 14) continue;
         ctx.strokeStyle = 'rgba(255,255,255,0.045)';
         ctx.beginPath(); ctx.moveTo(L.x0, gy); ctx.lineTo(L.axisX - 52, gy); ctx.stroke();
-        ctx.fillStyle = 'rgba(166,166,174,0.65)';
+        // the price tag rides over the axis: the figure under it fades out of the way
+        var clear = Math.min(1, Math.max(0, (Math.abs(gy - hy) - 9) / 8));
+        ctx.fillStyle = 'rgba(166,166,174,' + (0.65 * clear).toFixed(3) + ')';
         ctx.fillText(C.fmt(pr, 0), L.axisX, gy);
       }
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -192,7 +216,7 @@
         ctx.strokeStyle = 'rgba(255,255,255,0.035)';
         ctx.beginPath(); ctx.moveTo(gx, L.yHi - 24); ctx.lineTo(gx, L.bottom); ctx.stroke();
         ctx.fillStyle = 'rgba(166,166,174,0.65)';
-        ctx.fillText('D' + String(Math.max(1, d)).padStart(2, '0'), gx, L.bottom + 12);
+        if (d % L.days === 0) ctx.fillText('D' + String(Math.max(1, d)).padStart(2, '0'), gx, L.bottom + 12);
       }
 
       // ghost of the finished cherry
@@ -232,7 +256,7 @@
           activeRange = R;
         }
         ctx.globalAlpha = 1;
-        if (S.rebal.length && S.rebal[0] <= last) label(xAt(S.rebal[0]) + 6, priceToY(S.ranges[1].c + S.ranges[1].h) - 8, 'RE-CENTRE', rangeA, 'left');
+        if (mark && mark.i <= last) label(mark.x, mark.y, 'RE-CENTRE', rangeA, 'left', mark.below);
       }
       // 3. exposure hedged: markers on downside legs
       var hedgeA = ss(0.34, 0.5, drawP);
@@ -319,8 +343,10 @@
       draw(shown);
       raf = requestAnimationFrame(frame);
     }
+    var covered = false;
+    if (C.Flow) C.Flow.cover(canvas, function (c) { covered = c; sync(); });
     function sync() {
-      var should = visible && !document.hidden;
+      var should = visible && !covered && !document.hidden;
       if (should && !running) { running = true; raf = requestAnimationFrame(frame); }
       else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     }
@@ -328,8 +354,9 @@
     document.addEventListener('visibilitychange', sync);
     var rs = 0;
     new ResizeObserver(function () { clearTimeout(rs); rs = setTimeout(layout, 100); }).observe(canvas);
+    C.keepFit(canvas, layout);
     layout();
-    if (document.fonts && document.fonts.load) document.fonts.load('500 10px "Geist Mono"').then(function () { layout(); });
+    if (document.fonts && document.fonts.load) document.fonts.load('500 10px "Geist Mono"').then(function () { layout(); }, function () {});
   }
 
   C.Approach = Approach;

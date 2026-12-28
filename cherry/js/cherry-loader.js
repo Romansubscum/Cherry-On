@@ -41,7 +41,7 @@
   var canvas = el.querySelector('[data-loader-canvas]');
   var countEl = el.querySelector('[data-loader-count]');
   var ctx = canvas.getContext('2d');
-  var dpr = 1, vw = 0, vh = 0;
+  var dpr = 1, vw = 0, vh = 0, kx = 1, ky = 1;
 
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.scrollTo(0, 0);
@@ -49,10 +49,9 @@
   // the canvas's own box, not innerWidth: with a classic scrollbar the two differ, and a
   // bitmap wider than its box would squeeze the cherry sideways until the handoff
   function size() {
-    var r = canvas.getBoundingClientRect();
-    vw = r.width || window.innerWidth; vh = r.height || window.innerHeight;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+    var f = C.fit(canvas);
+    vw = f.w; vh = f.h; dpr = f.dpr; kx = f.kx; ky = f.ky;
+    canvas.width = f.W; canvas.height = f.H;
   }
   size();
   window.addEventListener('resize', size);
@@ -73,14 +72,39 @@
   }
   setCount(0);
 
+  /* ---------- rehearsal ----------
+     On a first visit the browser compiles a small GPU program for every new kind of drawing:
+     blurred words, frosted glass, gradients, type. Each takes 20-60 ms and the picture stands
+     still meanwhile. Left alone, all of them land on the last second of the intro, right where
+     the sheet lifts. So the first screen is drawn once under the sheet at the very start, while
+     only the resting seed is on screen. The blur steps of the headline follow one at a time while
+     the glyphs swirl, where a single late frame goes unnoticed. */
+  var STEPS = [5, 4, 3.2, 2.5, 2, 1.5, 1.1, 0.8, 0.5, 0.3, 0.15];
+  var warmEl = document.createElement('div'), warm = 0, stepAt = 0;
+  warmEl.className = 'loader__warm';
+  warmEl.appendChild(document.createElement('b'));
+  el.insertBefore(warmEl, canvas);   // above the sheet, below the glyphs
+  root.classList.add('loader-warm');
+  function rehearse() {
+    warm++;
+    if (warm === 7) root.classList.remove('loader-warm');
+    if (warm < 8 || !warmEl || T < stepAt) return;
+    stepAt = T + 0.12;
+    if (!STEPS.length) { el.removeChild(warmEl); warmEl = null; return; }
+    var i = document.createElement('i');
+    i.textContent = 'Rg'; i.style.filter = 'blur(' + STEPS.shift() + 'px)';
+    warmEl.textContent = ''; warmEl.appendChild(i);
+  }
+
   /* ---------- hero ---------- */
   var hero = null;
   api.attach = function (h) { hero = h; if (hero.stage) hero.stage(canvas); };
 
   /* ---------- timeline ---------- */
-  var T = 0, last = 0, loaded = document.readyState === 'complete';
+  var T = 0, last = 0, pace = C.pace(), loaded = document.readyState === 'complete';
   var HAND = -1, revealed = false, handed = false, done = false;
   var READY_AT = 2.6, MAX_WAIT = 8;
+  var frames = 0, watched = 0, weak = false, seedT = -1;
   window.addEventListener('load', function () { loaded = true; });
   function skip() { if (hero && hero.speed && HAND < 0) hero.speed(3); }
   var SKIP_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
@@ -88,20 +112,22 @@
 
   function frame(now) {
     if (done) return;
-    var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+    var gap = last ? (now - last) / 1000 : 0.016, dt = pace(gap);
     last = now; T += dt;
+    frames++; watched += Math.min(gap, 0.5);   // a tab left in the background does not count as slow
+    rehearse();
 
     var hv = hero && hero.view ? hero.view() : null;
     var at = hv && hv.ready ? hv.at : -1;
 
-    // until the hero has its font and starts drawing: a tiny seed at the centre
+    // until the hero has its fonts and starts drawing: a tiny seed
     if (at < 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.globalAlpha = ss(0, 0.15, T); ctx.fillStyle = '#e3243f';
-      // the seed sits where the cherry will stand, so nothing has to travel later
-      var hx = hv && hv.x > 0 ? hv.x : vw / 2, hy = hv && hv.y > 0 ? hv.y : vh / 2;
-      var d = 3.2 * dpr, s2 = 1.6 * dpr, cx = hx * dpr, cy = hy * dpr;
+      // it sits where the cherry will stand, so nothing has to travel later; no place known yet, no seed
+      if (hv && seedT < 0) seedT = T;
+      ctx.globalAlpha = hv ? ss(0, 0.15, T - seedT) : 0; ctx.fillStyle = '#e3243f';
+      var d = 3.2 * dpr, s2 = 1.6 * dpr, cx = hv ? hv.x / kx : 0, cy = hv ? hv.y / ky : 0;
       for (var bi = 0; bi < 6; bi++) ctx.fillRect(cx + ((bi & 1) ? d / 2 : -d / 2) - s2 / 2, cy + ((bi >> 1) - 1) * d - s2 / 2, s2, s2);
       ctx.globalAlpha = 1;
     }
@@ -110,9 +136,11 @@
     var p = clamp(Math.max(at, 0) / READY_AT, 0, 1);
     var pct = Math.round(100 * (easeInOut(p) * 0.55 + p * 0.45));
     if (!loaded && T < MAX_WAIT) pct = Math.min(pct, 96);
-    setCount(pct);
+    // under 8 frames a second there is no intro to watch: the sheet lifts early and the cherry finishes in the open
+    if (HAND < 0 && watched > 2.4 && frames < watched * 8 && at > 0.4) weak = true;
+    setCount(weak && loaded ? 100 : pct);
 
-    if (HAND < 0 && ((at >= READY_AT + 0.05 && loaded) || T >= MAX_WAIT)) {
+    if (HAND < 0 && (((at >= READY_AT + 0.05 || weak) && loaded) || T >= MAX_WAIT)) {
       HAND = T;
       el.classList.add('is-lifting');
     }
@@ -120,7 +148,7 @@
 
     // the cherry assembles exactly on its hero spot: the sheet lifts away around it and
     // nothing moves, so the last loader frame and the first hero frame are the same picture
-    if (hero && hv) hero.place(hv.x, hv.y);
+    if (hero && hv) hero.place(hv.x / kx, hv.y / ky);
     if (hT >= 0.3 && !revealed) { revealed = true; api.active = false; revealFns.forEach(function (f) { f(); }); revealFns = []; }
     if (hT >= 1.0 && !handed) { handed = true; if (hero) hero.unstage(); }
     if (hT >= 1.12) return finish();
@@ -130,6 +158,7 @@
   function finish() {
     if (done) return;
     done = true; api.active = false;
+    root.classList.remove('loader-warm');
     if (hero && !handed) hero.unstage();
     revealFns.forEach(function (f) { f(); }); revealFns = [];
     SKIP_EVENTS.forEach(function (ev) { window.removeEventListener(ev, skip); });

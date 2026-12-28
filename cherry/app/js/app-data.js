@@ -16,7 +16,7 @@
   /* ---------- strategy types (CMS content) ---------- */
   var STRATEGIES = [
     {
-      id: 'aave-simple', name: 'Aave Simple', hedgeTag: 'Hedge: on demand (on Aave)',
+      id: 'aave-simple', name: 'Aave Simple', hedge: 'On-demand hedge on Aave',
       mech: [
         'A concentrated range on the pool earns trading fees.',
         'When the model flags a persistent trend, the vault borrows the volatile asset on Aave and sells it.'
@@ -29,7 +29,7 @@
       risks: ['Capital loss if price leaves the range faster than the model re-brackets.', 'Aave borrow and liquidation risk while a hedge is open.', 'Smart contract risk across the vault, the pool and Aave.']
     },
     {
-      id: 'lighter-simple', name: 'Lighter Simple', hedgeTag: 'Hedge: on demand (on Lighter)', usdcOnly: true,
+      id: 'lighter-simple', name: 'Lighter Simple', hedge: 'On-demand hedge on Lighter', usdcOnly: true,
       mech: [
         'The same range engine, hedged with a short perpetual on Lighter when a trend persists.',
         'Deposits and withdrawals pause while the hedge is open.'
@@ -42,7 +42,7 @@
       risks: ['Funds are locked while the hedge is open: withdrawals wait for it to close.', 'Perpetual funding and liquidation risk on Lighter.', 'Smart contract risk across the vault, the pool and Lighter.']
     },
     {
-      id: 'aave-dns', name: 'Aave DNS', hedgeTag: 'Hedge: always on',
+      id: 'aave-dns', name: 'Aave DNS', hedge: 'Always-on hedge',
       mech: [
         'Delta-neutral from the first deposit: the range is paired with a standing Aave borrow.',
         'The borrow is resized as price moves, so net exposure stays near zero.'
@@ -100,7 +100,7 @@
     return f.format(n);
   }
   function usd(n, dp) { return (n < 0 ? '−$' : '$') + num(Math.abs(n), dp == null ? 2 : dp); }
-  function usdSigned(n) { return (n >= 0 ? '+$' : '−$') + num(Math.abs(n), 2); }
+  function usdSigned(n) { return (n > 0 ? '+$' : n < 0 ? '−$' : '$') + num(Math.abs(n), 2); }
   function compact(n) {
     if (Math.abs(n) >= 1e9) return '$' + num(n / 1e9, 2) + 'B';
     if (Math.abs(n) >= 1e6) return '$' + num(n / 1e6, 1) + 'M';

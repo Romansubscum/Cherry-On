@@ -10,7 +10,7 @@
  *     settled frame without the intro and idle drift
  *
  * A hero supplies build(k) for layout on resize and draw(k) per frame, and places
- * glyphs with k.place(...) + k.glyph(...).
+ * glyphs with k.place(...) + k.glyph(...). Canvas sizes come from C.fit (fit.js).
  */
 (function () {
   'use strict';
@@ -37,8 +37,9 @@
     return a;
   }
 
-  function buildAtlas(fontPx) {
-    var c = document.createElement('canvas'), x = c.getContext('2d');
+  function buildAtlas(fontPx, batch) {
+    // a sheet that goes to WebGL is drawn in memory: reading it back from the GPU would stall the page
+    var c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: !!batch });
     var font = '500 ' + fontPx + 'px ' + MONO;
     x.font = font;
     var adv = x.measureText('0').width;
@@ -52,6 +53,79 @@
     return { c: c, cw: cw, ch: ch, adv: adv };
   }
 
+  /*
+   * Batch: all glyphs of a frame in one draw call.
+   * Canvas 2D pays for every drawImage, and the 3D objects place four to six thousand glyphs a frame.
+   * One WebGL context per page draws them together, and the picture is copied into the engine's own
+   * 2D canvas, so labels, masks and layout stay as they were. Engines ask for it with `batch: true`.
+   * Without WebGL 2, or after a lost context, they draw glyph by glyph as before.
+   */
+  var Batch = (function () {
+    var F = 9, data = new Float32Array(F * 4096), n = 0, c = null, gl = null, dead = false, U = {}, buf = null;
+    var VS = '#version 300 es\nin vec2 q;in vec4 m;in vec2 e;in vec3 b;uniform vec2 R,S,T;out vec2 uv;flat out vec4 lim;flat out float al;' +
+      'void main(){vec2 v=q*S,p=e+m.xy*v.x+m.zw*v.y;gl_Position=vec4(p.x/R.x*2.-1.,1.-p.y/R.y*2.,0.,1.);' +
+      'vec2 o=b.yz*S;uv=o+(q+.5)*S;lim=vec4(o+.5,o+S-.5);al=b.x;}';
+    // the clamp keeps bilinear sampling inside one sprite
+    var FS = '#version 300 es\nprecision highp float;uniform sampler2D A;uniform vec2 T;in vec2 uv;flat in vec4 lim;flat in float al;out vec4 o;' +
+      'void main(){o=texture(A,clamp(uv,lim.xy,lim.zw)/T)*al;}';
+    function shader(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+    function init() {
+      c = document.createElement('canvas');
+      gl = c.getContext('webgl2', { antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true });
+      if (!gl) { dead = true; return; }
+      c.addEventListener('webglcontextlost', function () { dead = true; });
+      var p = gl.createProgram();
+      gl.attachShader(p, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FS));
+      ['q', 'm', 'e', 'b'].forEach(function (a, i) { gl.bindAttribLocation(p, i, a); });
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { dead = true; return; }
+      gl.useProgram(p);
+      ['R', 'S', 'T'].forEach(function (u) { U[u] = gl.getUniformLocation(p, u); });
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      [[1, 4, 0], [2, 2, 16], [3, 3, 24]].forEach(function (a) {
+        gl.enableVertexAttribArray(a[0]); gl.vertexAttribPointer(a[0], a[1], gl.FLOAT, false, F * 4, a[2]); gl.vertexAttribDivisor(a[0], 1);
+      });
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    }
+    function texture(A) {
+      A.tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, A.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, A.c);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    return {
+      ready: function () { if (!c && !dead) init(); return !dead; },
+      // a, b, c, d, x, y as in ctx.setTransform; col and row pick the sprite, whose middle lands on (x, y)
+      push: function (a, b, c, d, x, y, alpha, col, row) {
+        var i = n * F;
+        if (i + F > data.length) { var more = new Float32Array(data.length * 2); more.set(data); data = more; }
+        data[i] = a; data[i + 1] = b; data[i + 2] = c; data[i + 3] = d; data[i + 4] = x; data[i + 5] = y;
+        data[i + 6] = alpha > 1 ? 1 : alpha; data[i + 7] = col; data[i + 8] = row;
+        n++;
+      },
+      flush: function (ctx, A, W, H) {
+        if (!n) return;
+        if (!dead) {
+          if (c.width < W || c.height < H) { c.width = Math.max(c.width, W); c.height = Math.max(c.height, H); }
+          if (!A.tex) texture(A); else gl.bindTexture(gl.TEXTURE_2D, A.tex);
+          gl.viewport(0, c.height - H, W, H); gl.scissor(0, c.height - H, W, H); gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.uniform2f(U.R, W, H); gl.uniform2f(U.S, A.cw, A.ch); gl.uniform2f(U.T, A.c.width, A.c.height);
+          gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * F), gl.STREAM_DRAW);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+          ctx.globalAlpha = 1;
+          ctx.drawImage(c, 0, 0, W, H, 0, 0, W, H);
+        }
+        n = 0;
+      },
+      drop: function (A) { if (A && A.tex && !dead) gl.deleteTexture(A.tex); }
+    };
+  })();
+
   function Engine(canvas, o) {
     var ctx = canvas.getContext('2d');
     var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -63,6 +137,8 @@
     var HR = (o.hover && o.hover.r) || 120, HP = (o.hover && o.hover.push) || 46, BA = o.burst || 1;
     // FX: result of place(): displaced position, alpha, brightness boost, scramble flag
     var FX = { x: 0, y: 0, a: 1, v: 0, scr: false, skip: false };
+    var batch = false;  // this frame goes through Batch
+    var sweepAt = null; // where the next section's edge crosses this canvas (js/flow.js)
 
     var k = {
       ctx: ctx, canvas: canvas, reduced: reduced, motion: reduced ? 0 : 1,
@@ -71,7 +147,7 @@
       mouse: mouse, FX: FX, NS: NS, CHERRY: CHERRY, NEUTRAL: NEUTRAL, GREEN: GREEN, NG: NG,
       userYaw: 0, yawV: 0, parX: 0, parY: 0,
       encode: encode, clamp: clamp,
-      font: function (px) { k.atlas = buildAtlas(Math.max(5, Math.round(px * k.dpr * 10) / 10)); return k.atlas; },
+      font: function (px) { if (o.batch) Batch.drop(k.atlas); k.atlas = buildAtlas(Math.max(5, Math.round(px * k.dpr * 10) / 10), o.batch && Batch.ready()); return k.atlas; },
       // intro flight + hover scatter + click burst for one glyph at screen (x, y).
       // order 0..1 staggers the intro (e.g. left to right); r0..r2 are per-glyph randoms.
       place: function (x, y, a, order, r0, r1, r2) {
@@ -109,26 +185,36 @@
             FX.v += amp / (120 * dpr) * 0.6;
           }
         }
+        // the next section's edge lifts glyphs off their slots as it slides over the hero
+        if (sweepAt && !FX.skip) C.Flow.sweep(FX, sweepAt, r0, r1, r2, t, dpr);
         return FX;
       },
-      scrambled: function (idx, salt) { return 1 + (((idx * 7919 + salt * 104729 + ((k.t * 14) | 0) * 31) >>> 0) % (NG - 2)); },
+      scrambled: function (idx, salt) {
+        if (FX.scr === 3) return 1 + (((idx * 7919 + salt * 104729 + ((k.t * 9) | 0) * 31) >>> 0) % 10); // loose digits
+        return 1 + (((idx * 7919 + salt * 104729 + ((k.t * 14) | 0) * 31) >>> 0) % (NG - 2));
+      },
       // draw glyph g from ramp at brightness v (0..1, >1 = flash) centred on (x, y)
-      glyph: function (g, ramp, v, x, y, scale, alpha) {
+      glyph: function (g, ramp, v, x, y, scale, alpha, flip) {
         var A = k.atlas, row = v > 1.02 ? NS - 1 : clamp((v * (NS - 2)) | 0, 0, NS - 2);
+        if (batch) { Batch.push(flip ? -scale : scale, 0, 0, scale, x, y, alpha, g, ramp * NS + row); return; }
+        if (flip) { ctx.setTransform(-1, 0, 0, 1, x, y); k.glyph(g, ramp, v, 0, 0, scale, alpha); ctx.setTransform(1, 0, 0, 1, 0, 0); return; }
         var dw = A.cw * scale, dh = A.ch * scale;
         ctx.globalAlpha = alpha > 1 ? 1 : alpha;
         ctx.drawImage(A.c, g * A.cw, (ramp * NS + row) * A.ch, A.cw, A.ch, x - dw / 2, y - dh / 2, dw, dh);
       },
+      // put the glyphs so far on the canvas, before labels go on top of them
+      flush: function () { if (batch) Batch.flush(ctx, k.atlas, k.W, k.H); },
       // CSS-px pointer position, or null when outside
       pointer: function () { return mouse.inside ? { x: mouse.x / k.dpr, y: mouse.y / k.dpr } : null; },
-      redraw: function () { if (ready) paint(); }
+      redraw: function () { if (ready) paint(); },
+      // content that arrives after the first layout (an image, new data)
+      rebuild: function () { if (ready) { size(); if (reduced) paint(); } }
     };
 
     function size() {
-      var r = canvas.getBoundingClientRect();
-      k.dpr = Math.min(2, window.devicePixelRatio || 1);
-      k.cssW = Math.max(1, r.width); k.cssH = Math.max(1, r.height);
-      k.W = Math.round(k.cssW * k.dpr); k.H = Math.round(k.cssH * k.dpr);
+      var f = C.fit(canvas);
+      k.dpr = f.dpr; k.cssW = Math.max(1, f.w); k.cssH = Math.max(1, f.h); k.W = f.W; k.H = f.H;
+      k.edge = (parseFloat(getComputedStyle(canvas).getPropertyValue('--edge')) || 16) * f.dpr;   // corner labels: inset from the right
       canvas.width = k.W; canvas.height = k.H;
       o.build(k);
       ready = true;
@@ -137,7 +223,9 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, k.W, k.H);
+      batch = !!o.batch && Batch.ready();
       o.draw(k);
+      k.flush();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
     }
@@ -156,6 +244,7 @@
       k.parX += (px - k.parX) * Math.min(1, dt * 2.5);
       k.parY += (py - k.parY) * Math.min(1, dt * 2.5);
       if (o.step) o.step(k);
+      sweepAt = C.Flow ? C.Flow.edge(canvas, k.dpr) : null;
       paint();
       schedule();
     }
@@ -190,21 +279,30 @@
       }
     });
 
-    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; sync(); }, { rootMargin: '120px' }).observe(canvas);
+    new IntersectionObserver(function (es) { visible = es[0].isIntersecting; sync(); }, { rootMargin: o.margin || '120px' }).observe(canvas);
     document.addEventListener('visibilitychange', sync);
+    var covered = false;
+    if (C.Flow) C.Flow.cover(canvas, function (c) { covered = c; sync(); });
     function sync() {
       // reduced motion: no loop, one settled frame (redrawn on pointer moves for the readout)
       if (reduced) { if (ready) { k.t = performance.now() / 1000; paint(); } return; }
-      var should = visible && !document.hidden;
+      var should = visible && !covered && !document.hidden;
       if (should && !running) { running = true; lastT = 0; schedule(); }
       else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     }
     var rsT = 0;
     new ResizeObserver(function () { clearTimeout(rsT); rsT = setTimeout(function () { if (ready) { size(); if (reduced) paint(); } }, 120); }).observe(canvas);
-    var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 12px "Geist Mono"') : Promise.resolve();
-    Promise.race([fontsP, new Promise(function (res) { setTimeout(res, 1500); })]).then(function () { size(); sync(); });
+    C.keepFit(canvas, function (f) {
+      if (!ready) return;
+      // one row of pixels more or less: the model stays as it is, only the bitmap changes
+      if (f.dpr === k.dpr && Math.abs(f.W - k.W) < 2 && Math.abs(f.H - k.H) < 2) { canvas.width = k.W = f.W; canvas.height = k.H = f.H; }
+      else size();
+      if (running || reduced) paint();
+    });
+    C.fonts('500 12px "Geist Mono"').then(function () { C.turn(canvas, function () { size(); sync(); }); });
     return k;
   }
 
+  C.GlyphBatch = Batch;
   C.GlyphKit = { Engine: Engine, encode: encode, GLYPHS: GLYPHS, MONO: MONO, NS: NS, CHERRY: CHERRY, NEUTRAL: NEUTRAL, GREEN: GREEN };
 })();

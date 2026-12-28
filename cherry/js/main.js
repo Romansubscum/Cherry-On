@@ -6,6 +6,15 @@
   'use strict';
   var C = window.Cherry;
   document.documentElement.classList.remove('no-js');
+  document.documentElement.classList.add('js-ok');
+
+  // both access forms send through here; the address is accessForm in js/links.js
+  C.accessDemo = !(window.CherryLinks && window.CherryLinks.accessForm);
+  C.sendAccess = function (data) {
+    if (C.accessDemo) return Promise.resolve();
+    return fetch(window.CherryLinks.accessForm, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+  };
   var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   function $(s, el) { return (el || document).querySelector(s); }
   function $$(s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); }
@@ -47,13 +56,23 @@
     function heroLayout() {
       if (mq.matches) {
         var H = frame.clientHeight || 1, top = spacer.offsetTop, h = spacer.offsetHeight;
-        return { cx: 0.5, cy: (top + h * 0.5) / H, size: (h / H) * 0.94, maxWidth: 0.94, line: 10.5 };
+        return { cx: 0.5, cy: (top + h * 0.5) / H, size: (h / H) * 0.94, maxWidth: 0.94, line: 10.5, avoid: false };
       }
       // anchored to the centre of the frame; it overlaps "behind the range." from above
-      return { cx: 0.5, cy: 0.5, size: 0.64, maxWidth: 0.5, line: 12.5 };
+      // on small laptops it steps aside for the copy on the right
+      var tight = Math.max(0, Math.min(1, (1180 - frame.clientWidth) / 160));
+      return { cx: 0.5 - 0.07 * tight, cy: 0.5, size: 0.64, maxWidth: 0.5 - 0.04 * tight, line: 12.5, avoid: textBoxes() };
+    }
+    // copy the orbiting digits should not cross, in frame px
+    function textBoxes() {
+      var f = frame.getBoundingClientRect();
+      return $$('.hero__pitch p, .hero__pitch .btn', frame).map(function (e) {
+        var r = e.getBoundingClientRect();
+        return [r.left - f.left, r.top - f.top, r.right - f.left, r.bottom - f.top];
+      });
     }
     var withLoader = !!(C.Loader && C.Loader.active);
-    hero = C.GlyphCherry($('[data-cherry]', frame), Object.assign({ palette: 'hero', eventTarget: frame, seed: 11, intro: !withLoader, assemble: withLoader }, heroLayout()));
+    hero = C.GlyphCherry($('[data-cherry]', frame), { palette: 'hero', eventTarget: frame, seed: 11, intro: !withLoader, assemble: withLoader, layout: heroLayout, fonts: ['400 40px "Montserrat"', '400 16px "Instrument Sans"', '500 16px "Instrument Sans"', '600 16px "Instrument Sans"'] });
     if (withLoader) C.Loader.attach(hero, $('[data-cherry]', frame));
     var relayT = 0;
     window.addEventListener('resize', function () { clearTimeout(relayT); relayT = setTimeout(function () { hero.setLayout(heroLayout()); }, 160); });
@@ -63,7 +82,9 @@
   $$('.reveal-hero').forEach(function (el, i) { el.style.setProperty('--d', (0.3 + i * 0.12) + 's'); });
   // with the intro loader, the hero copy waits until the curtain starts lifting
   function markLoaded() { requestAnimationFrame(function () { requestAnimationFrame(function () { document.body.classList.add('is-loaded'); }); }); }
-  if (C.Loader && C.Loader.active) C.Loader.onReveal(markLoaded); else markLoaded();
+  // and after a page transition it waits until the new page is landing (inline script in <head>)
+  if (C.Loader && C.Loader.active) C.Loader.onReveal(markLoaded);
+  else (window.__arrive || Promise.resolve()).then(markLoaded);
 
   // segmented controls (radio groups with a sliding thumb)
   // opts.toggle: a click anywhere on the control flips to the next option
@@ -112,6 +133,7 @@
 
   /* ---------------- glyph marks (integrations, steps, note covers) ---------------- */
   $$('[data-intg]').forEach(function (el) { C.GlyphMark(el); });
+  if (C.GlyphScene) $$('[data-scene]').forEach(function (cv) { C.GlyphScene(cv, cv.closest('.pain') || cv); });
 
   /* ---------------- line-art draw-on ---------------- */
   $$('.draw').forEach(function (el) { el.setAttribute('pathLength', '1'); });
@@ -263,6 +285,21 @@
     lines.forEach(function (l, k) { if (k) el.appendChild(document.createElement('br')); el.appendChild(document.createTextNode(l)); });
   })();
 
+  /* ---------------- outside links: addresses live in js/links.js ---------------- */
+  (function links() {
+    var L = window.CherryLinks || {};
+    $$('[data-link]').forEach(function (a) {
+      var url = L[a.getAttribute('data-link')];
+      if (url) { a.href = url; a.target = '_blank'; a.rel = 'noopener'; }
+      else { a.removeAttribute('href'); a.classList.add('is-soon'); a.setAttribute('aria-disabled', 'true'); }
+    });
+    // every address of a group is still missing: the group says so once
+    $$('.foot__cols nav, [data-soon-group]').forEach(function (g) {
+      var a = $$('a[data-link]', g), other = $$('a:not([data-link])', g);
+      if (a.length > 1 && (g.hasAttribute('data-soon-group') || !other.length) && a.every(function (x) { return x.classList.contains('is-soon'); })) g.classList.add('is-soon-all');
+    });
+  })();
+
   /* ---------------- final CTA ---------------- */
   (function cta() {
     var wrap = $('[data-cta]');
@@ -276,7 +313,6 @@
       input.focus();
     });
     input.addEventListener('input', function () { form.classList.remove('is-error'); if (!form.classList.contains('is-ok')) msg.textContent = ''; });
-    // Front-end only: validates and shows states. Connect to your CRM / backend here.
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var val = input.value.trim();
@@ -289,92 +325,29 @@
         return;
       }
       input.removeAttribute('aria-invalid');
+      if (form.classList.contains('is-busy')) return;
       form.classList.add('is-busy');
-      msg.textContent = 'Sending...';
-      setTimeout(function () {
+      msg.textContent = 'Sending…';
+      Promise.all([C.sendAccess({ email: val }), new Promise(function (r) { setTimeout(r, 800); })]).then(function () {
         form.classList.remove('is-busy');
         form.classList.add('is-ok');
-        msg.textContent = 'Request received. We will reach out to ' + val + '.';
+        msg.textContent = 'Request received. We will reach out to ' + val + '. ';
+        var more = document.createElement('a');
+        more.className = 'form__more'; more.href = 'access.html'; more.textContent = 'Add entity details';
+        msg.appendChild(more);
+        if (C.accessDemo) { var demo = document.createElement('small'); demo.textContent = 'Demo: this form is not connected yet, nothing was sent.'; msg.appendChild(demo); }
         input.value = '';
-      }, 800);
+        try { sessionStorage.setItem('cherry-access-email', val); } catch (err) {}   // access.html fills it in
+        form.dispatchEvent(new CustomEvent('cherry:sent'));
+      }, function () {
+        form.classList.remove('is-busy');
+        form.classList.add('is-error');
+        msg.textContent = 'The request did not go through. Check the connection and try again.';
+      });
     });
   })();
 
-  /* ---------------- CTA background: drifting fragments ---------------- */
-  (function field() {
-    var cv = $('[data-field]');
-    if (!cv) return;
-    var ctx = cv.getContext('2d'), dpr = 1, W = 0, H = 0, items = [], running = false, raf = 0, prev = 0;
-    var r = C.rng(555);
-    var MONO = '"Geist Mono", ui-monospace, monospace';
-    function frag() {
-      var roll = r(), m = C.feed.pools[(r() * C.feed.pools.length) | 0];
-      if (roll < 0.4) return m.sym + ' ' + C.feed.quote(m, 'price');
-      if (roll < 0.55) return 'RANGE ' + C.feed.quote(m, 'range');
-      if (roll < 0.75) return C.fragments.shortHex(C.fragments.address(r), 4, 4);
-      return 'APY ' + (8 + r() * 20).toFixed(2) + '%';
-    }
-    function build() {
-      var rect = cv.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = cv.width = Math.round(rect.width * dpr); H = cv.height = Math.round(rect.height * dpr);
-      var count = Math.round(rect.width * rect.height / 9500);
-      items = [];
-      for (var i = 0; i < count; i++) items.push({ x: r() * W, y: r() * H, s: frag(), v: (6 + r() * 14) * dpr, a: 0.12 + r() * 0.3, red: r() < 0.3 });
-    }
-    function frame(now) {
-      raf = 0; if (!running) return;
-      var dt = Math.min(0.05, prev ? (now - prev) / 1000 : 0.016); prev = now;
-      ctx.clearRect(0, 0, W, H);
-      ctx.font = '500 ' + Math.round(11 * dpr) + 'px ' + MONO;
-      for (var i = 0; i < items.length; i++) {
-        var it = items[i];
-        if (!reduced) it.y -= it.v * dt;
-        if (it.y < -20 * dpr) { it.y = H + 10 * dpr; it.x = r() * W; it.s = frag(); }
-        ctx.fillStyle = it.red ? 'rgba(227,36,63,' + it.a + ')' : 'rgba(242,240,241,' + (it.a * 0.6) + ')';
-        ctx.fillText(it.s, it.x, it.y);
-      }
-      raf = requestAnimationFrame(frame);
-    }
-    new ResizeObserver(build).observe(cv);
-    onVisible(cv, function (v) {
-      if (v && !running) { running = true; prev = 0; raf = requestAnimationFrame(frame); }
-      else if (!v) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
-    });
-  })();
-
-  /* ---------------- footer: giant wordmark filled with fragments ---------------- */
-  (function giant() {
-    var el = $('[data-giant]');
-    if (!el) return;
-    // giant footer logo: the nav SVG becomes a mask, filled with the fragment texture
-    var logo = $('[data-logo]');
-    if (logo) {
-      var uri = 'url("data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(logo)) + '")';
-      el.style.webkitMaskImage = uri; el.style.maskImage = uri;
-      el.classList.add('is-masked');
-    }
-    function paint() {
-      var c = document.createElement('canvas'), w = 1200, hh = 420;
-      c.width = w; c.height = hh;
-      var x = c.getContext('2d'), r = C.rng(31);
-      x.fillStyle = '#5c0b1b'; x.fillRect(0, 0, w, hh);
-      x.font = '500 13px "Geist Mono", ui-monospace, monospace';
-      x.textBaseline = 'top';
-      for (var row = 0, y = 0; y < hh; row++, y += 15) {
-        var line = '';
-        while (line.length < 220) {
-          var roll = r(), m = C.feed.pools[(r() * C.feed.pools.length) | 0];
-          line += (roll < 0.45 ? m.sym + ' ' + C.feed.quote(m, 'price') : roll < 0.6 ? C.feed.quote(m, 'range') : roll < 0.8 ? C.fragments.shortHex(C.fragments.address(r), 4, 4) : (r() * 6).toFixed(4)) + '  ';
-        }
-        var shade = 0.35 + 0.65 * Math.pow(1 - y / hh, 1.4);
-        x.fillStyle = 'rgba(255,' + Math.round(60 + 80 * (1 - shade)) + ',' + Math.round(84 + 60 * (1 - shade)) + ',' + shade.toFixed(2) + ')';
-        x.fillText(line, -(row * 37 % 120), y);
-      }
-      el.style.setProperty('--glyph-tex', 'url(' + c.toDataURL('image/png') + ')');
-      el.classList.add('has-tex');
-    }
-    var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 13px "Geist Mono"') : Promise.resolve();
-    fontsP.then(paint, paint);
-  })();
+  /* ---------------- closing part: tape and ring around the CTA, footer wordmark (js/glyph-outro.js) ---------------- */
+  if (C.GlyphCta) $$('[data-field]').forEach(function (cv) { C.GlyphCta(cv, cv.closest('.cta')); });
+  if (C.GlyphWordmark) $$('[data-wordmark]').forEach(function (cv) { C.GlyphWordmark(cv, cv.closest('.foot')); });
 })();

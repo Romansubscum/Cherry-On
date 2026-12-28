@@ -3,20 +3,89 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- page transition: the next page rises as one sheet, this one sinks; going back reverses it.
+       Inline and first in <head>: Chrome decides at the first frame whether a page takes part. -->
+  <style>
+    @view-transition { navigation: auto; }
+    .nav { view-transition-name: nav; }
+    .vt-on .vt-edge { view-transition-name: edge; }
+    ::view-transition { background: #070708; }
+    ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+    ::view-transition-old(root) { animation: vt-sink .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-new(root) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-group(edge) { animation: none; }
+    ::view-transition-new(edge) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both, vt-out .9s linear both; }
+    ::view-transition-group(nav) { z-index: 2; animation: none; }
+    ::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: .4s; animation-fill-mode: both; }
+    html:active-view-transition-type(back)::view-transition-old(root) { z-index: 1; animation-name: vt-drop; }
+    html:active-view-transition-type(back)::view-transition-new(root) { animation-name: vt-surface; }
+    html:active-view-transition-type(back)::view-transition-new(edge) { animation-name: vt-drop, vt-in; }
+    @keyframes vt-rise { from { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-drop { to { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-sink { to { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-surface { from { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-out { 82% { opacity: 1; } to { opacity: 0; } }
+    @keyframes vt-in { from { opacity: 0; } 12% { opacity: 1; } }
+    @keyframes vt-fade { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root), html:active-view-transition-type(back)::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root), html:active-view-transition-type(back)::view-transition-new(root) { animation: vt-fade .2s ease both !important; }
+      .vt-on .vt-edge { view-transition-name: none; }
+    }
+  </style>
+  <script>
+    // __arrive resolves when the page is about to land; the headline waits for it (js/main.js)
+    (function () {
+      var root = document.documentElement, done;
+      // hidden-until-revealed copy must be hidden from the very first frame; shown anyway if the scripts never arrive
+      root.classList.remove('no-js');
+      setTimeout(function () { if (!root.classList.contains('js-ok')) root.classList.add('no-js'); }, 7000);
+      window.__arrive = new Promise(function (r) { done = r; });
+      if (!('PageRevealEvent' in window)) return done();
+      function quiet(vt) { [vt.ready, vt.finished, vt.updateCallbackDone].forEach(function (p) { p.catch(function () {}); }); }
+      addEventListener('pagereveal', function (e) {
+        var vt = e.viewTransition, a = window.navigation && navigation.activation;
+        if (!vt) return done();
+        quiet(vt);
+        if (a && a.navigationType === 'traverse' && a.from && a.entry && a.from.index > a.entry.index) vt.types.add('back');
+        root.classList.add('vt-on');
+        vt.ready.then(function () { setTimeout(done, 520); }, done);
+        function off() { root.classList.remove('vt-on'); done(); }
+        vt.finished.then(off, off);
+      });
+      addEventListener('pageswap', function (e) { if (e.viewTransition) quiet(e.viewTransition); });
+      setTimeout(done, 2600);
+    })();
+  </script>
   <title>Portfolio review and model observations | CherryOn</title>
   <meta name="description" content="Note 05: September portfolio review and model observations from the first weeks of the tracking window.">
   <meta name="theme-color" content="#131416">
   <meta property="og:title" content="Portfolio review and model observations | CherryOn">
   <meta property="og:description" content="Note 05: September portfolio review and model observations from the first weeks of the tracking window.">
+  <!-- share -->
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CherryOn">
+  <meta property="og:url" content="https://cherryon-seven.vercel.app/note.html">
+  <meta property="og:image" content="https://cherryon-seven.vercel.app/assets/og/note.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="September as a calendar of towers, one per day, as tall as realized volatility">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://cherryon-seven.vercel.app/note.html">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Portfolio review and model observations","datePublished":"2026-09-30","image":"https://cherryon-seven.vercel.app/assets/og/note.jpg","author":{"@type":"Organization","name":"Cherry research team"},"publisher":{"@type":"Organization","name":"Cherry (on Finance)"},"mainEntityOfPage":"https://cherryon-seven.vercel.app/note.html"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://cherryon-seven.vercel.app/"},{"@type":"ListItem","position":2,"name":"Resources","item":"https://cherryon-seven.vercel.app/resources.html"},{"@type":"ListItem","position":3,"name":"Portfolio review and model observations","item":"https://cherryon-seven.vercel.app/note.html"}]}</script>
+  <!-- /share -->
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@400&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="assets/fonts/montserrat-latin-400-v31.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-v4.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/geist-mono-latin-v6.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/pages.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" crossorigin="anonymous">
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body>
+  <i class="vt-edge" aria-hidden="true"></i>
   <a class="skip" href="#main">Skip to content</a>
 
   <!-- ============ NAV ============ -->
@@ -53,6 +122,7 @@
       <a href="strategies.html">Strategies</a>
       <a href="track-record.html">Track record</a>
       <a href="resources.html" aria-current="page">Resources</a>
+      <p class="menu__more"><a href="security.html">Security</a><a href="faq.html">FAQ</a><a href="access.html">Request access</a></p>
       <a class="btn btn--outline" href="app/index.html">Launch app<svg class="btn__ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6.5 5H11v4.5" /></svg></a>
     </div>
   </header>
@@ -65,6 +135,7 @@
     <section class="phero" aria-labelledby="page-title">
       <div class="frame phero__frame phero__frame--compact" data-phero>
         <canvas data-grid aria-hidden="true"></canvas>
+        <canvas class="phero__art" data-object="month" role="img" aria-label="September as a calendar of towers, one per day, as tall as realized volatility"></canvas>
         <span class="corner corner--tl" aria-hidden="true"></span>
         <span class="corner corner--tr" aria-hidden="true"></span>
         <span class="corner corner--bl" aria-hidden="true"></span>
@@ -74,7 +145,6 @@
           <h1 class="phero__title reveal-hero" id="page-title">Portfolio review and model observations</h1>
           <p class="nmeta reveal-hero">
             <span><b>Date</b>30 Sep 2026</span>
-            <span><b>Note no.</b>05</span>
             <span><b>Reading time</b>6 min</span>
             <span><b>Author</b>Research team</span>
           </p>
@@ -104,14 +174,14 @@
             <p>Realized volatility on ETH pairs stayed close to implied for most of the month, then rose sharply in the third week. The volatility model is calibrated on a rolling window of tick-level returns<sup><a href="#fn2" id="ref2">[2]</a></sup>, so range widths widened within hours rather than days.</p>
             <p>Position adjustments followed the trigger rules described in the methodology. Execution stayed inside slippage limits on every re-bracket. Where the model and the realized path diverged, we note it below rather than smoothing it out.</p>
             <div class="fbox" role="group" aria-label="Range width rule">
-              <div class="fbox__line"><span class="fbox__key">RULE</span><div class="fbox__tex" data-tex="[p_a,\,p_b]=p_t\,e^{\mp z\,\hat\sigma_t\sqrt{\tau}},\qquad \hat\sigma_t^{2}=\frac{1}{n}\sum_{i=t-n}^{t} r_i^{2}"></div></div>
+              <div class="fbox__line"><span class="fbox__key">RULE</span><div class="fbox__tex" role="math" aria-label="The lower and upper bound equal the price times e to the power of minus or plus z times sigma times the square root of tau. Sigma squared is the average of the last n squared returns." data-tex="[p_a,\,p_b]=p_t\,e^{\mp z\,\hat\sigma_t\sqrt{\tau}},\qquad \hat\sigma_t^{2}=\frac{1}{n}\sum_{i=t-n}^{t} r_i^{2}">[p_a, p_b] = p_t · exp(∓ z · σ_t · √τ)
+σ_t² = (1/n) · Σ r_i²</div></div>
             </div>
             <figure class="fig">
               <div class="fig__frame">
-                <div class="fig__head"><span>Model observations</span><span>Figure 1</span></div>
                 <canvas data-series="note" role="img" aria-label="September realized volatility against implied volatility, with the range width the model chose underneath"></canvas>
               </div>
-              <figcaption>Figure 1 · Realized against implied volatility in September, with the range width the model chose. Sample data.</figcaption>
+              <figcaption>Realized and implied volatility in September, with the range width the model chose underneath. Sample data.</figcaption>
             </figure>
           </section>
           <section id="context" aria-labelledby="h-context">
@@ -122,9 +192,9 @@
           <section class="foots" id="footnotes" aria-labelledby="h-foot">
             <h2 id="h-foot">Footnotes</h2>
             <ol>
-              <li id="fn1"><span>[1]</span><p>On-chain observation window: 14 Sep 2026 to 30 Sep 2026, block-level data. <a href="#ref1" aria-label="Back to text">↩</a></p></li>
-              <li id="fn2"><span>[2]</span><p>Model calibration inputs: tick returns over a rolling window, depth-of-book on the active ticks. <a href="#ref2" aria-label="Back to text">↩</a></p></li>
-              <li id="fn3"><span>[3]</span><p>Range and exposure terms are defined in the methodology and the risk disclosure. <a href="#ref3" aria-label="Back to text">↩</a></p></li>
+              <li id="fn1"><span>[1]</span><p>On-chain observation window: 14 Sep 2026 to 30 Sep 2026, block-level data. <a href="#ref1" aria-label="Back to text"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H7" /></svg></a></p></li>
+              <li id="fn2"><span>[2]</span><p>Model calibration inputs: tick returns over a rolling window, depth-of-book on the active ticks. <a href="#ref2" aria-label="Back to text"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H7" /></svg></a></p></li>
+              <li id="fn3"><span>[3]</span><p>Range and exposure terms are defined in the methodology and the risk disclosure. <a href="#ref3" aria-label="Back to text"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H7" /></svg></a></p></li>
             </ol>
           </section>
         </div>
@@ -135,10 +205,7 @@
     <section class="sect sect--tint ruled" aria-labelledby="related-title">
       <div class="wrap">
         <header class="sec-head reveal">
-          <div>
-            <p class="eyebrow">Related notes</p>
-            <h2 id="related-title" class="sr-only">Related notes</h2>
-          </div>
+          <h2 id="related-title">Related notes</h2>
           <a class="textlink textlink--muted" href="resources.html">
             All notes
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
@@ -155,7 +222,7 @@
           <a class="ncard ncard--compact reveal" href="note.html">
             <div class="ncard__body">
               <p class="ncard__meta">Note 03 · 31 Jul 2026</p>
-              <h3>Execution and risk observations</h3>
+              <h3>On-chain execution notes</h3>
               <span class="ncard__go">Read note <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg></span>
             </div>
           </a>
@@ -205,31 +272,33 @@
         </nav>
         <nav aria-label="Docs">
           <h3>Docs</h3>
-          <a href="#">Architecture</a>
-          <a href="#">API Reference</a>
-          <a href="#">Whitepaper</a>
-          <a href="#">GitHub</a>
+          <a href="methodology.html">Architecture</a>
+          <a href="security.html">Security</a>
+          <a href="faq.html">FAQ</a>
+          <a data-link="api">API Reference</a>
+          <a data-link="whitepaper">Whitepaper</a>
+          <a data-link="github">GitHub</a>
         </nav>
         <nav aria-label="Contracts">
           <h3>Contracts</h3>
-          <a href="#">Ethereum Mainnet</a>
-          <a href="#">Arbitrum One</a>
-          <a href="#">Base</a>
-          <a href="#">Optimism</a>
+          <a href="track-record.html#verify">Ethereum Mainnet</a>
+          <a href="track-record.html#verify">Arbitrum One</a>
+          <a href="track-record.html#verify">Base</a>
+          <a data-link="optimism">Optimism</a>
         </nav>
         <nav aria-label="Socials">
           <h3>Socials</h3>
-          <a href="#">X / Twitter</a>
-          <a href="#">LinkedIn</a>
-          <a href="#">Telegram</a>
-          <a href="#">Discord</a>
+          <a data-link="x">X / Twitter</a>
+          <a data-link="linkedin">LinkedIn</a>
+          <a data-link="telegram">Telegram</a>
+          <a data-link="discord">Discord</a>
         </nav>
         <nav aria-label="Legal">
           <h3>Legal</h3>
-          <a href="#">Terms of Service</a>
-          <a href="#">Privacy Policy</a>
-          <a href="#">Risk Disclosure</a>
-          <a href="#">Cookie Policy</a>
+          <a href="terms.html">Terms of Service</a>
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="risk.html">Risk Disclosure</a>
+          <a href="privacy.html#cookies">Cookie Policy</a>
         </nav>
       </div>
       <div class="foot__legal">
@@ -237,16 +306,23 @@
         <p>&copy; 2026 Cherry on Finance. All rights reserved.</p>
       </div>
     </div>
-    <div class="foot__giant" aria-hidden="true"><div class="foot__mark" data-giant></div></div>
+    <div class="foot__giant" aria-hidden="true"><canvas data-wordmark></canvas></div>
   </footer>
 
+  <script src="js/links.js"></script>
+  <script src="js/fit.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/flow.js"></script>
   <script src="js/grid.js"></script>
   <script src="js/glyph-marks.js"></script>
   <script src="js/diagrams.js"></script>
+  <script src="js/glyph-kit.js"></script>
+  <script src="js/glyph-objects.js"></script>
+  <script src="js/glyph-objects-more.js"></script>
+  <script src="js/glyph-outro.js"></script>
+  <script src="js/lines.js"></script>
   <script src="js/word-reveal.js"></script>
   <script src="js/main.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" crossorigin="anonymous"></script>
   <script src="js/pages.js"></script>
 </body>
 </html>

@@ -36,11 +36,10 @@
     }
 
     function build() {
-      var r = canvas.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = Math.max(1, Math.round(r.width * dpr)); H = Math.max(1, Math.round(r.height * dpr));
+      var f = C.fit(canvas);
+      dpr = f.dpr; W = f.W; H = f.H;
       [canvas, base, hi, tmp].forEach(function (c) { c.width = W; c.height = H; });
-      cols = Math.max(4, Math.round(r.width / cellCss)); rows = Math.max(4, Math.round(r.height / cellCss));
+      cols = Math.max(4, Math.round(f.w / cellCss)); rows = Math.max(4, Math.round(f.h / cellCss));
       cw = W / cols; ch = H / rows;
       drawGrid(bctx, 'rgba(255,255,255,0.042)', 'rgba(255,255,255,0.07)');
       drawGrid(hctx, 'rgba(227,36,63,0.5)', 'rgba(255,86,110,0.78)');
@@ -146,8 +145,10 @@
     });
     et.addEventListener('pointerleave', function () { mouse.inside = false; });
 
+    var covered = false;
+    if (C.Flow) C.Flow.cover(canvas, function (c) { covered = c; sync(); });
     function sync() {
-      var should = visible && !document.hidden;
+      var should = visible && !covered && !document.hidden;
       if (should && !running) { running = true; lastT = 0; raf = requestAnimationFrame(frame); }
       else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     }
@@ -155,6 +156,7 @@
     document.addEventListener('visibilitychange', sync);
     var rs = 0;
     new ResizeObserver(function () { clearTimeout(rs); rs = setTimeout(build, 100); }).observe(canvas);
+    C.keepFit(canvas, build);
     build();
     sync();
   }

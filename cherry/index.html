@@ -3,29 +3,100 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- page transition: the next page rises as one sheet, this one sinks; going back reverses it.
+       Inline and first in <head>: Chrome decides at the first frame whether a page takes part. -->
+  <style>
+    @view-transition { navigation: auto; }
+    .nav { view-transition-name: nav; }
+    .vt-on .vt-edge { view-transition-name: edge; }
+    ::view-transition { background: #070708; }
+    ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+    ::view-transition-old(root) { animation: vt-sink .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-new(root) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-group(edge) { animation: none; }
+    ::view-transition-new(edge) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both, vt-out .9s linear both; }
+    ::view-transition-group(nav) { z-index: 2; animation: none; }
+    ::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: .4s; animation-fill-mode: both; }
+    html:active-view-transition-type(back)::view-transition-old(root) { z-index: 1; animation-name: vt-drop; }
+    html:active-view-transition-type(back)::view-transition-new(root) { animation-name: vt-surface; }
+    html:active-view-transition-type(back)::view-transition-new(edge) { animation-name: vt-drop, vt-in; }
+    @keyframes vt-rise { from { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-drop { to { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-sink { to { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-surface { from { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-out { 82% { opacity: 1; } to { opacity: 0; } }
+    @keyframes vt-in { from { opacity: 0; } 12% { opacity: 1; } }
+    @keyframes vt-fade { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root), html:active-view-transition-type(back)::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root), html:active-view-transition-type(back)::view-transition-new(root) { animation: vt-fade .2s ease both !important; }
+      .vt-on .vt-edge { view-transition-name: none; }
+    }
+  </style>
+  <script>
+    // __arrive resolves when the page is about to land; the headline waits for it (js/main.js)
+    (function () {
+      var root = document.documentElement, done;
+      // hidden-until-revealed copy must be hidden from the very first frame; shown anyway if the scripts never arrive
+      root.classList.remove('no-js');
+      setTimeout(function () { if (!root.classList.contains('js-ok')) root.classList.add('no-js'); }, 7000);
+      window.__arrive = new Promise(function (r) { done = r; });
+      if (!('PageRevealEvent' in window)) return done();
+      function quiet(vt) { [vt.ready, vt.finished, vt.updateCallbackDone].forEach(function (p) { p.catch(function () {}); }); }
+      addEventListener('pagereveal', function (e) {
+        var vt = e.viewTransition, a = window.navigation && navigation.activation;
+        if (!vt) return done();
+        quiet(vt);
+        if (a && a.navigationType === 'traverse' && a.from && a.entry && a.from.index > a.entry.index) vt.types.add('back');
+        root.classList.add('vt-on');
+        vt.ready.then(function () { setTimeout(done, 520); }, done);
+        function off() { root.classList.remove('vt-on'); done(); }
+        vt.finished.then(off, off);
+      });
+      addEventListener('pageswap', function (e) { if (e.viewTransition) quiet(e.viewTransition); });
+      setTimeout(done, 2600);
+    })();
+  </script>
   <title>CherryOn | The math behind the range</title>
-  <meta name="description" content="Cherry (on Finance) runs real-time optimization engines that rebalance liquidity ranges on market volatility. Volatility priced, ranges managed, exposure hedged.">
+  <meta name="description" content="Cherry prices volatility, manages liquidity ranges and hedges exposure. Everything runs on-chain, where you can check it.">
   <meta name="theme-color" content="#131416">
   <meta property="og:title" content="CherryOn | The math behind the range">
-  <meta property="og:description" content="Volatility priced, ranges managed, exposure hedged. On-chain, and provable.">
+  <meta property="og:description" content="Cherry prices volatility, manages liquidity ranges and hedges exposure. Everything runs on-chain, where you can check it.">
+  <!-- share -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CherryOn">
+  <meta property="og:url" content="https://cherryon-seven.vercel.app/">
+  <meta property="og:image" content="https://cherryon-seven.vercel.app/assets/og/index.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A cherry built from pool prices, liquidity ranges and vault addresses, next to the line: The math behind the range">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://cherryon-seven.vercel.app/">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"CherryOn","alternateName":"Cherry (on Finance)","url":"https://cherryon-seven.vercel.app/"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Cherry (on Finance)","url":"https://cherryon-seven.vercel.app/","logo":"https://cherryon-seven.vercel.app/assets/apple-touch-icon.png"}</script>
+  <!-- /share -->
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@400&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="assets/fonts/montserrat-latin-400-v31.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-v4.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/geist-mono-latin-v6.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
   <link rel="stylesheet" href="css/style.css">
   <script>
-    // intro loader: fresh visit or reload only, never for reduced motion or in-site navigation
+    // intro loader: fresh visit or reload only, never for reduced motion, in-site navigation, the back button
+    // or a link straight to a section (the cherry assembles in the hero, which is not on screen then)
     (function () {
       try {
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches || /^#(?!top$|main$)./.test(location.hash)) return;
         var r = document.referrer, nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
         var internal = r && new URL(r).origin === location.origin;
-        if (!internal || (nav && nav.type === 'reload') || /[?&]loader/.test(location.search)) document.documentElement.classList.add('has-loader');
+        if ((!internal && !(nav && nav.type === 'back_forward')) || (nav && nav.type === 'reload') || /[?&]loader/.test(location.search)) document.documentElement.classList.add('has-loader');
       } catch (e) {}
     })();
   </script>
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body>
+  <i class="vt-edge" aria-hidden="true"></i>
   <div class="loader" data-loader aria-hidden="true">
     <div class="loader__sheet">
       <p class="loader__count"><span class="loader__digits" data-loader-count></span><span class="loader__pct">%</span></p>
@@ -68,6 +139,7 @@
       <a href="strategies.html">Strategies</a>
       <a href="track-record.html">Track record</a>
       <a href="resources.html">Resources</a>
+      <p class="menu__more"><a href="security.html">Security</a><a href="faq.html">FAQ</a><a href="access.html">Request access</a></p>
       <a class="btn btn--outline" href="app/index.html">Launch app<svg class="btn__ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6.5 5H11v4.5" /></svg></a>
     </div>
   </header>
@@ -89,7 +161,6 @@
             <span class="hero__l1 reveal-hero">The math</span>
             <span class="hero__l2 reveal-hero">behind the range.</span>
           </h1>
-          <p class="hero__sub reveal-hero">Volatility priced, ranges managed, exposure hedged.<br> On-chain, and provable.</p>
         </div>
         <div class="hero__spacer" data-hero-spacer aria-hidden="true"></div>
 
@@ -102,9 +173,8 @@
         </div>
 
         <div class="hero__foot">
-          <p class="hero__label eyebrow reveal-hero">Our approach</p>
           <div class="hero__pitch reveal-hero">
-            <p>Cherry (on Finance) runs real-time mathematical optimization engines that rebalance liquidity ranges based on market volatility indices, capturing organic fee flow through disciplined, model-driven execution.</p>
+            <p>Cherry prices volatility, manages liquidity ranges and hedges exposure. Everything runs on-chain, where you can check it.</p>
             <a class="btn btn--primary" href="methodology.html">
               Read the methodology
             </a>
@@ -114,22 +184,23 @@
     </section>
 
     <!-- ============ PAIN POINTS ============ -->
-    <section class="pains ruled" id="problems" aria-label="What erodes returns in on-chain liquidity">
+    <section class="pains ruled" id="problems" aria-labelledby="pains-title">
+      <h2 class="sr-only" id="pains-title">What erodes returns in on-chain liquidity</h2>
       <div class="wrap pains__grid">
-        <article class="pain reveal" data-intg data-shape="decay" data-align="left" data-gamma="1" data-light="flat" data-dots="off">
-          <div class="pain__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
+        <article class="pain reveal">
+          <div class="pain__art"><canvas data-scene="idle" role="img" aria-label="Liquidity spread over every price; only the few columns under the current price are working"></canvas></div>
           <span class="pain__mark" aria-hidden="true"></span>
           <h3>Inefficient Range Provision</h3>
           <p>Passive liquidity routing in constant product pools leads to sustained impermanent loss and underperforming yields.</p>
         </article>
-        <article class="pain reveal" data-intg data-shape="layers" data-align="left" data-gamma="1" data-light="flat" data-dots="off">
-          <div class="pain__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
+        <article class="pain reveal">
+          <div class="pain__art"><canvas data-scene="tangle" role="img" aria-label="A lattice of connected modules whose links keep dropping and reconnecting"></canvas></div>
           <span class="pain__mark" aria-hidden="true"></span>
           <h3>Complex Risk Architectures</h3>
           <p>Sophisticated strategies require constant, active hedging that modern modular protocol dashboards simply cannot support.</p>
         </article>
-        <article class="pain reveal" data-intg data-shape="slip" data-align="left" data-gamma="1" data-light="flat" data-dots="off">
-          <div class="pain__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
+        <article class="pain reveal">
+          <div class="pain__art"><canvas data-scene="squeeze" role="img" aria-label="A stream of orders pinched between two wedges; part of it leaks away"></canvas></div>
           <span class="pain__mark" aria-hidden="true"></span>
           <h3>Fragile Executions</h3>
           <p>Slippage, sandwich attacks, and toxic order flow continually degrade edge during manual capital deployments.</p>
@@ -142,13 +213,8 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">How it works</p>
-            <h2 id="how-title">Deposit once.<br class="br-d"> The math manages the&nbsp;range.</h2>
+            <h2 id="how-title">Deposit once. The&nbsp;math manages the&nbsp;range.</h2>
           </div>
-          <a class="textlink textlink--muted" href="methodology.html">
-            See the mechanism
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
-          </a>
         </header>
         <div class="flow reveal" data-flow>
           <canvas class="flow__net" data-flow-net aria-hidden="true"></canvas>
@@ -166,7 +232,7 @@
               <div class="flow__body">
                 <span class="flow__idx">02</span>
                 <h3>Earn trading fees</h3>
-                <p>The vault provides concentrated liquidity on high-volume pools. Every swap through the range pays fees into it.</p>
+                <p>The vault provides concentrated liquidity on high-volume pools. Every swap through&nbsp;the <span class="nb">range pays</span> fees into it.</p>
               </div>
             </li>
             <li class="flow__step" tabindex="0" data-flow-step data-intg data-shape="cycle" data-gamma="1.25">
@@ -195,7 +261,6 @@
       <div class="approach__pin">
         <div class="wrap approach__grid">
           <div class="approach__text">
-            <p class="eyebrow">Our approach</p>
             <h2 id="approach-title">Proprietary volatility modeling for automated range management</h2>
             <p class="approach__lead">Cherry runs real-time mathematical optimization engines that dynamically rebalance liquidity footprints based on market volatility indices, minimizing risk while capturing organic fee flow.</p>
             <ol class="phases">
@@ -203,10 +268,16 @@
               <li data-phase>Ranges managed</li>
               <li data-phase>Exposure hedged</li>
             </ol>
-            <a class="textlink" href="#">
-              Read methodology
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
-            </a>
+            <div class="approach__links">
+              <a class="textlink" href="methodology.html">
+                Read the methodology
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
+              </a>
+              <a class="textlink textlink--muted" href="methodology.html#lab">
+                Try the range lab
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
+              </a>
+            </div>
           </div>
           <figure class="approach__figure">
             <div class="frame approach__diagram">
@@ -232,35 +303,30 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">Performance</p>
             <h2 id="perf-title">Live track record</h2>
+            <p class="sec-head__note">Sample figures across all strategies. Updated 1h ago.</p>
           </div>
-          <p class="sec-head__meta">Global aggregate stats</p>
         </header>
         <div class="kpis">
           <article class="kpi reveal" data-kpi="aum">
             <p class="kpi__label">Total AUM</p>
             <p class="kpi__value" data-count="412.8" data-dp="1" data-prefix="$" data-suffix="M">$412.8M</p>
             <svg class="kpi__spark" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true"></svg>
-            <span class="badge">Updated 1h ago</span>
           </article>
           <article class="kpi reveal" data-kpi="yield">
             <p class="kpi__label">Net yield</p>
             <p class="kpi__value" data-count="24.12" data-dp="2" data-suffix="% APY">24.12% APY</p>
             <svg class="kpi__spark" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true"></svg>
-            <span class="badge">Updated 1h ago</span>
           </article>
           <article class="kpi reveal" data-kpi="sharpe">
             <p class="kpi__label">Sharpe ratio</p>
             <p class="kpi__value" data-count="3.18" data-dp="2">3.18</p>
             <svg class="kpi__spark" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true"></svg>
-            <span class="badge">Updated 1h ago</span>
           </article>
           <article class="kpi reveal" data-kpi="drawdown">
             <p class="kpi__label">Max drawdown</p>
             <p class="kpi__value" data-count="-4.12" data-dp="2" data-suffix="%">-4.12%</p>
             <svg class="kpi__spark" viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true"></svg>
-            <span class="badge">Updated 1h ago</span>
           </article>
         </div>
       </div>
@@ -271,7 +337,6 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">Deployment</p>
             <h2 id="strats-title">Active strategies</h2>
           </div>
           <a class="textlink textlink--muted" href="strategies.html">
@@ -314,7 +379,6 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">Integrations</p>
             <h2 id="partners-title">Our integrations</h2>
           </div>
           <a class="textlink textlink--muted" href="#access">
@@ -326,7 +390,6 @@
           <li class="intg__cell" tabindex="0" data-intg data-mark="uni" data-gamma="1.2">
             <div class="intg__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
             <div class="intg__body">
-              <p class="intg__role">Liquidity venue</p>
               <h3>Uniswap</h3>
               <p>Every range is a concentrated liquidity position on Uniswap pools across Ethereum, Arbitrum and Base.</p>
             </div>
@@ -334,7 +397,6 @@
           <li class="intg__cell" tabindex="0" data-intg data-mark="aave" data-gamma="1.2">
             <div class="intg__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
             <div class="intg__body">
-              <p class="intg__role">Lending · hedge</p>
               <h3>Aave</h3>
               <p>Aave Simple and Aave DNS hedge by borrowing the volatile asset on Aave against stablecoin collateral.</p>
             </div>
@@ -342,7 +404,6 @@
           <li class="intg__cell" tabindex="0" data-intg data-shape="bolt" data-gamma="1.2">
             <div class="intg__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
             <div class="intg__body">
-              <p class="intg__role">Perpetuals · hedge</p>
               <h3>Lighter</h3>
               <p>Lighter Simple hedges a persistent trend with a short perpetual on Lighter.</p>
             </div>
@@ -350,7 +411,6 @@
           <li class="intg__cell" tabindex="0" data-intg data-mark="link" data-gamma="1.2">
             <div class="intg__art"><canvas data-intg-canvas aria-hidden="true"></canvas></div>
             <div class="intg__body">
-              <p class="intg__role">Price data</p>
               <h3>Chainlink</h3>
               <p>Reference prices cross-check pool prices before the model re-brackets a range or opens a hedge.</p>
             </div>
@@ -364,10 +424,8 @@
       <div class="wrap">
         <div class="banner reveal">
           <div class="banner__hex" aria-hidden="true"><span data-hex></span></div>
-          <p>Review our audit reports and open-source smart&nbsp;contract security documentation on GitHub.</p>
-          <a class="btn btn--light" href="#" rel="noopener">
-            View on GitHub
-          </a>
+          <p>Review our audit coverage, key permissions and smart&nbsp;contract security documentation.</p>
+          <a class="btn btn--light" href="security.html">See security controls</a>
         </div>
       </div>
     </section>
@@ -407,31 +465,33 @@
         </nav>
         <nav aria-label="Docs">
           <h3>Docs</h3>
-          <a href="#">Architecture</a>
-          <a href="#">API Reference</a>
-          <a href="#">Whitepaper</a>
-          <a href="#">GitHub</a>
+          <a href="methodology.html">Architecture</a>
+          <a href="security.html">Security</a>
+          <a href="faq.html">FAQ</a>
+          <a data-link="api">API Reference</a>
+          <a data-link="whitepaper">Whitepaper</a>
+          <a data-link="github">GitHub</a>
         </nav>
         <nav aria-label="Contracts">
           <h3>Contracts</h3>
-          <a href="#">Ethereum Mainnet</a>
-          <a href="#">Arbitrum One</a>
-          <a href="#">Base</a>
-          <a href="#">Optimism</a>
+          <a href="track-record.html#verify">Ethereum Mainnet</a>
+          <a href="track-record.html#verify">Arbitrum One</a>
+          <a href="track-record.html#verify">Base</a>
+          <a data-link="optimism">Optimism</a>
         </nav>
         <nav aria-label="Socials">
           <h3>Socials</h3>
-          <a href="#">X / Twitter</a>
-          <a href="#">LinkedIn</a>
-          <a href="#">Telegram</a>
-          <a href="#">Discord</a>
+          <a data-link="x">X / Twitter</a>
+          <a data-link="linkedin">LinkedIn</a>
+          <a data-link="telegram">Telegram</a>
+          <a data-link="discord">Discord</a>
         </nav>
         <nav aria-label="Legal">
           <h3>Legal</h3>
-          <a href="#">Terms of Service</a>
-          <a href="#">Privacy Policy</a>
-          <a href="#">Risk Disclosure</a>
-          <a href="#">Cookie Policy</a>
+          <a href="terms.html">Terms of Service</a>
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="risk.html">Risk Disclosure</a>
+          <a href="privacy.html#cookies">Cookie Policy</a>
         </nav>
       </div>
       <div class="foot__legal">
@@ -439,16 +499,23 @@
         <p>&copy; 2026 Cherry on Finance. All rights reserved.</p>
       </div>
     </div>
-    <div class="foot__giant" aria-hidden="true"><div class="foot__mark" data-giant></div></div>
+    <div class="foot__giant" aria-hidden="true"><canvas data-wordmark></canvas></div>
   </footer>
 
+  <script src="js/links.js"></script>
+  <script src="js/fit.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/flow.js"></script>
   <script src="js/grid.js"></script>
   <script src="js/glyph-cherry.js"></script>
   <script src="js/cherry-loader.js"></script>
   <script src="js/approach.js"></script>
   <script src="js/partner-logos.js"></script>
   <script src="js/glyph-marks.js"></script>
+  <script src="js/glyph-kit.js"></script>
+  <script src="js/glyph-scenes.js"></script>
+  <script src="js/glyph-outro.js"></script>
+  <script src="js/lines.js"></script>
   <script src="js/word-reveal.js"></script>
   <script src="js/main.js"></script>
   <script src="js/pages.js"></script>

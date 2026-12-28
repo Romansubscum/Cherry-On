@@ -195,8 +195,9 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         // axis names
         if (!narrow) {
-          // on the floor, outside the surface: strike runs along the far edge, tenor along the left
-          var ax = proj(0.45, 1.28, -0.62, [0, 0, 0, 0]), ad = proj(-1.22, 0.1, -0.62, [0, 0, 0, 0]);
+          // on the floor, outside the surface: strike runs along the far edge, tenor along the left,
+          // close to the front corner, where the page title does not reach
+          var ax = proj(0.45, 1.28, -0.62, [0, 0, 0, 0]), ad = proj(-1.22, 0.86, -0.62, [0, 0, 0, 0]);
           label(ctx, 'STRIKE / SPOT  0.6 → 1.4', ax[0], ax[1] + 14 * D, { color: ink(0.42), size: 9, dpr: D, align: 'center' });
           label(ctx, 'TENOR 1D → 180D', ad[0], ad[1], { color: ink(0.42), size: 9, dpr: D, align: 'right' });
         }
@@ -223,8 +224,8 @@
         // ATM 30D readout, flashes when the printed value changes
         var atm = (iv(0, 0.17, t) * 100).toFixed(1) + '%';
         if (atm !== atmShown) { atmShown = atm; atmFlash = t; }
-        label(ctx, 'ATM 30D', k.W - 16 * D, 26 * D, { align: 'right', color: ink(0.5), size: 9, dpr: D });
-        label(ctx, atm, k.W - 16 * D, 44 * D, { align: 'right', color: t - atmFlash < 0.14 ? '#ff8c9c' : '#fff', size: 15, dpr: D });
+        label(ctx, 'ATM 30D', k.W - k.edge, 26 * D, { align: 'right', color: ink(0.5), size: 9, dpr: D });
+        label(ctx, atm, k.W - k.edge, 44 * D, { align: 'right', color: t - atmFlash < 0.14 ? '#ff8c9c' : '#fff', size: 15, dpr: D });
       }
     });
     return k;
@@ -359,10 +360,10 @@
         }
         if (!narrow) { proj(1.06, 1, 0, Q); label(ctx, 'EARLIER', Q[0], Q[1], { color: ink(0.32), size: 9, dpr: D }); }
         // readout, top right; a re-bracket replaces the last line briefly
-        label(ctx, 'VAULT RANGE', k.W - 16 * D, 26 * D, { align: 'right', color: ink(0.5), size: 9, dpr: D });
-        label(ctx, C.fmt(usd(cur.lo), 0) + ' – ' + C.fmt(usd(cur.hi), 0), k.W - 16 * D, 44 * D, { align: 'right', color: since < 0.3 ? '#ff8c9c' : '#fff', size: 15, dpr: D });
-        if (since < 1.8) label(ctx, 'RE-BRACKET  ' + C.fmt(usd(cur.lo), 1) + ' – ' + C.fmt(usd(cur.hi), 1), k.W - 16 * D, 62 * D, { align: 'right', color: 'rgba(255,140,156,' + (0.4 + 0.6 * (1 - since / 1.8)) + ')', size: 9, dpr: D });
-        else label(ctx, 'RE-BRACKETS  ' + count, k.W - 16 * D, 62 * D, { align: 'right', color: '#ff8c9c', size: 9, dpr: D });
+        label(ctx, 'VAULT RANGE', k.W - k.edge, 26 * D, { align: 'right', color: ink(0.5), size: 9, dpr: D });
+        label(ctx, C.fmt(usd(cur.lo), 0) + ' to ' + C.fmt(usd(cur.hi), 0), k.W - k.edge, 44 * D, { align: 'right', color: since < 0.3 ? '#ff8c9c' : '#fff', size: 15, dpr: D });
+        if (since < 1.8) label(ctx, 'RE-BRACKET  ' + C.fmt(usd(cur.lo), 1) + ' to ' + C.fmt(usd(cur.hi), 1), k.W - k.edge, 62 * D, { align: 'right', color: 'rgba(255,140,156,' + (0.4 + 0.6 * (1 - since / 1.8)) + ')', size: 9, dpr: D });
+        else label(ctx, 'RE-BRACKETS  ' + count, k.W - k.edge, 62 * D, { align: 'right', color: '#ff8c9c', size: 9, dpr: D });
       }
     });
     return k;
@@ -407,6 +408,8 @@
     }
     var now = Date.now(), back = 0;
     for (var i = 0; i < 14; i++) { back += 60e3 + r() * 240e3; rows.push(make(now - back)); }   // newest first
+    // shared with the block chain in the hero (js/glyph-objects-more.js); push() is for when this panel is hidden
+    C.vaultLog = { rows: rows, push: function () { rows.unshift(make(Date.now())); if (rows.length > 30) rows.pop(); } };
 
     var k = K.Engine(canvas, {
       intro: false, drag: false, hover: { r: 70, push: 16 }, burst: 0.45,

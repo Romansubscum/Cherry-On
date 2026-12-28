@@ -34,7 +34,8 @@
     x: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12"/></svg>',
     ext: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5h6.5V9M11.5 2.5 3 11"/></svg>',
     arrow: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4"/></svg>',
-    menu: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 5h12M2 11h12"/></svg>'
+    check: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 8.5 6.7 11.7 12.8 4.8"/></svg>',
+    menu: '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 5h12"/><path d="M2 11h12"/></svg>'
   };
 
   /* ---------- navbar ---------- */
@@ -46,7 +47,7 @@
   function walletHtml() {
     if (!state.connected) return '<button class="btn btn--primary btn--sm" type="button" data-connect>Connect wallet</button>';
     return '<div class="dd" data-dd><button class="chip wallet-btn" type="button" aria-haspopup="menu" aria-expanded="false" data-dd-btn><span class="chain-dot"></span><code>' + A.WALLET.short + '</code>' + I.chev + '</button>' +
-      '<div class="dd__menu bx" role="menu"><p class="k dd__k">Connected · ' + state.chain + '</p>' +
+      '<div class="dd__menu" role="menu"><p class="k dd__k">Connected to ' + state.chain + '</p>' +
       '<button class="dd__item" role="menuitem" type="button" data-copy-addr>Copy address</button>' +
       '<a class="dd__item" role="menuitem" href="#" data-explorer>View on explorer</a>' +
       '<a class="dd__item" role="menuitem" href="portfolio.html">My positions</a>' +
@@ -54,7 +55,7 @@
   }
   function netHtml(extra) {
     return '<div class="dd dd--net' + (extra || '') + '" data-dd><button class="chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Network: ' + state.chain + '" data-dd-btn><span class="chain-dot chain-dot--' + state.chain + '"></span>' + state.chain + I.chev + '</button>' +
-      '<div class="dd__menu bx" role="menu"><p class="k dd__k">Wallet network</p>' +
+      '<div class="dd__menu" role="menu"><p class="k dd__k">Wallet network</p>' +
       CHAINS.map(function (c) { return '<button class="dd__item" role="menuitemradio" type="button" aria-checked="' + (c === state.chain) + '" data-chain="' + c + '"><span class="chain-dot chain-dot--' + c + '"></span>' + c + '</button>'; }).join('') + '</div></div>';
   }
   function themeHtml(extra) {
@@ -123,8 +124,8 @@
     el.className = 'afoot';
     el.innerHTML = '<div class="wrap afoot__in"><a href="' + SITE + 'index.html" class="brand" aria-label="Cherry on Finance website">' + C.LOGO + '</a>' +
       '<nav aria-label="Legal">' +
-      '<a href="' + SITE + 'methodology.html">Methodology</a><a href="#">Risk disclosure</a><a href="#">Terms</a><a href="#">Privacy</a></nav>' +
-      '<p class="afoot__copy">&copy; 2026 Cherry on Finance. All rights reserved. Prototype: figures and wallet are sample data.</p></div>';
+      '<a href="' + SITE + 'methodology.html">Methodology</a><a href="' + SITE + 'risk.html">Risk disclosure</a><a href="' + SITE + 'terms.html">Terms</a><a href="' + SITE + 'privacy.html">Privacy</a></nav>' +
+      '<div class="afoot__end"><p class="afoot__copy">&copy; 2026 Cherry on Finance. All rights reserved. Prototype: figures and wallet are sample data.</p></div></div>';
   }
 
   /* ---------- modal ---------- */
@@ -135,7 +136,7 @@
     lastFocus = document.activeElement;
     modalEl = document.createElement('div');
     modalEl.className = 'modal';
-    modalEl.innerHTML = '<div class="modal__bg" data-close></div><div class="modal__box bx" role="dialog" aria-modal="true" aria-labelledby="modal-title" style="--mw:' + (opts.width || 460) + 'px">' + html + '</div>';
+    modalEl.innerHTML = '<div class="modal__bg" data-close></div><div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="modal-title" style="--mw:' + (opts.width || 460) + 'px">' + html + '</div>';
     document.body.appendChild(modalEl);
     document.body.style.overflow = 'hidden';
     modalEl.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) closeModal(); });
@@ -161,7 +162,7 @@
     function showList() {
       body().innerHTML = '<div class="wallets">' + WALLETS.map(function (w, i) {
         return '<button type="button" data-wallet="' + w[0] + '"' + (i ? '' : ' data-autofocus') + '><span class="wallet-ico" aria-hidden="true"><code style="position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:var(--muted)">' + w[1] + '</code></span>' + w[0] + '<span>' + (i === 1 ? 'QR' : 'Browser') + '</span></button>';
-      }).join('') + '</div><p class="modal__foot">By connecting, you agree to the <a href="#">Terms</a> and <a href="#">Privacy Policy</a>. Access is limited to approved wallets during the private pilot.</p>';
+      }).join('') + '</div><p class="modal__foot">By connecting, you agree to the <a href="' + SITE + 'terms.html">Terms</a> and <a href="' + SITE + 'privacy.html">Privacy Policy</a>. Access is limited to approved wallets during the private pilot.</p>';
       $$('[data-wallet]', body()).forEach(function (b) { b.addEventListener('click', function () { connecting(b.getAttribute('data-wallet')); }); });
       var f = $('[data-wallet]', body()); if (f) f.focus();
     }
@@ -171,7 +172,7 @@
         if (state.failTx) return rejected(name);
         set({ connected: true });
         closeModal(); renderNav();
-        toast('Connected · ' + A.WALLET.short);
+        toast('Connected: ' + A.WALLET.short);
       }, 1500);
       $('[data-cancel]', body()).addEventListener('click', function () { clearTimeout(timer); showList(); });
     }
@@ -197,14 +198,14 @@
     ctx = ctx || {};
     var out = [];
     if (ctx.instance && state.connected && state.chain !== ctx.instance.chain) {
-      out.push({ warn: true, m: '[ ! ]', t: '<b>Wrong network.</b> Your wallet is on ' + state.chain + '; this vault is on ' + ctx.instance.chain + '.', action: '<button class="btn btn--outline btn--sm" type="button" data-switch="' + ctx.instance.chain + '">Switch to ' + ctx.instance.chain + '</button>' });
+      out.push({ warn: true, t: '<b>Wrong network.</b> Your wallet is on ' + state.chain + '; this vault is on ' + ctx.instance.chain + '.', action: '<button class="btn btn--outline btn--sm" type="button" data-switch="' + ctx.instance.chain + '">Switch to ' + ctx.instance.chain + '</button>' });
     }
-    if (state.connected && !state.approved) out.push({ warn: true, m: '[ ! ]', t: '<b>Wallet not approved.</b> The private pilot is open to approved wallets only. Deposits are disabled.', action: '<a class="link" href="' + SITE + 'index.html#access">Request access ' + I.arrow + '</a>' });
+    if (state.connected && !state.approved) out.push({ warn: true, t: '<b>Wallet not approved.</b> Only approved wallets can deposit during the private pilot.', action: '<a class="link" href="' + SITE + 'index.html#access">Request access ' + I.arrow + '</a>' });
     var paused = A.INSTANCES.filter(function (i) { return i.paused && (!ctx.instance || ctx.instance.id === i.id) && (!ctx.chain || ctx.chain === 'all' || ctx.chain === i.chain); });
     paused.forEach(function (i) {
-      out.push({ warn: !!ctx.instance, live: true, m: '[ i ]', t: '<b>' + A.strategy(i.strategy).name + ' · ' + i.pair + ' · ' + i.chain + ':</b> deposits and withdrawals are paused while the hedge is open.' + (ctx.instance ? '' : ''), action: ctx.instance ? '' : '<a class="link link--muted" href="strategy.html?i=' + i.id + '">Open vault ' + I.arrow + '</a>' });
+      out.push({ warn: !!ctx.instance, live: true, t: (ctx.instance ? '<b>Deposits and withdrawals are paused</b>' : '<b>' + A.strategy(i.strategy).name + ', ' + i.pair + ' on ' + i.chain + ':</b> deposits and withdrawals are paused') + ' while the hedge is open.', action: ctx.instance ? '' : '<a class="link link--muted" href="strategy.html?i=' + i.id + '">Open vault ' + I.arrow + '</a>' });
     });
-    if (state.stale) out.push({ warn: true, m: '[ ! ]', t: '<b>Price feed stale.</b> The last price update is over 30 minutes old. Values may be out of date; new deposits are held until it refreshes.' });
+    if (state.stale) out.push({ warn: true, t: '<b>Price feed stale.</b> The last price update is over 30 minutes old. Values may be out of date; new deposits are held until it refreshes.' });
     return out;
   }
   function renderNotices(el, ctx) {
@@ -212,7 +213,7 @@
     var list = notices(ctx);
     el.hidden = !list.length;
     el.innerHTML = list.map(function (n) {
-      return '<div class="notice' + (n.warn ? ' notice--warn' : '') + (n.live ? ' notice--live' : '') + '" role="' + (n.warn ? 'alert' : 'status') + '"><span class="notice__m">' + n.m + '</span><p class="notice__t">' + n.t + '</p>' + (n.action || '') + '</div>';
+      return '<div class="notice' + (n.warn ? ' notice--warn' : '') + (n.live ? ' notice--live' : '') + '" role="' + (n.warn ? 'alert' : 'status') + '"><span class="notice__m" aria-hidden="true"></span><p class="notice__t">' + n.t + '</p>' + (n.action || '') + '</div>';
     }).join('');
     $$('[data-switch]', el).forEach(function (b) { b.addEventListener('click', function () { set({ chain: b.getAttribute('data-switch') }); renderNav(); toast('Wallet switched to ' + state.chain); }); });
   }
@@ -221,13 +222,16 @@
   function renderProto() {
     var el = document.createElement('div');
     el.className = 'proto';
-    el.innerHTML = '<div class="proto__panel" id="proto-panel" hidden><p>Prototype controls: switch the states to review every screen. Sample data only.</p>' +
+    el.innerHTML = '<div class="proto__panel" id="proto-panel" hidden><p>Switch a state to see how the screens react.</p>' +
       [['connected', 'Wallet connected'], ['positions', 'Wallet has positions'], ['approved', 'Wallet approved'], ['stale', 'Price feed stale'], ['failTx', 'Fail transactions']]
         .map(function (s) { return '<label class="sw"><span>' + s[1] + '</span><input type="checkbox" data-proto="' + s[0] + '"' + (state[s[0]] ? ' checked' : '') + '></label>'; }).join('') +
-      '</div><button class="proto__btn" type="button" aria-expanded="false" aria-controls="proto-panel">Prototype states</button>';
-    document.body.appendChild(el);
+      '</div><button class="proto__btn" type="button" aria-expanded="false" aria-controls="proto-panel">Prototype states' + I.chev + '</button>';
+    ($('.afoot__end') || document.body).appendChild(el);   // in the footer, so it never covers a screen
     var btn = $('.proto__btn', el), panel = $('.proto__panel', el);
-    btn.addEventListener('click', function (e) { e.stopPropagation(); panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); });
+    function show(on) { panel.hidden = !on; btn.setAttribute('aria-expanded', String(on)); }
+    btn.addEventListener('click', function (e) { e.stopPropagation(); show(panel.hidden); });
+    document.addEventListener('click', function () { show(false); });
+    el.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) { show(false); btn.focus(); } });
     panel.addEventListener('click', function (e) { e.stopPropagation(); });
     $$('[data-proto]', el).forEach(function (i) {
       i.addEventListener('change', function () { var p = {}; p[i.getAttribute('data-proto')] = i.checked; set(p); renderNav(); });

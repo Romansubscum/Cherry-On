@@ -9,8 +9,9 @@
  * price path that climbs from the left edge and resolves into the cherry
  * contour, ending at the leaf tip: the top of the move.
  *
- * Plain Canvas 2D. Glyphs come from a pre-shaded sprite atlas, so a frame is
- * a few thousand drawImage calls and no text layout.
+ * Glyphs come from a pre-shaded sprite atlas, so a frame needs no text layout.
+ * With WebGL 2 the few thousand sprites go out in one draw call (Batch in
+ * glyph-kit.js); without it, each one is a drawImage on the 2D canvas.
  */
 (function () {
   'use strict';
@@ -128,7 +129,8 @@
 
   /* ---------- glyph atlas ---------- */
   function buildAtlas(pal, fontPx) {
-    var c = document.createElement('canvas'), x = c.getContext('2d');
+    // for WebGL the sheet is drawn in memory: reading it back from the GPU would stall the loader
+    var c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: !!(C.GlyphBatch && C.GlyphBatch.ready()) });
     var font = '500 ' + fontPx + 'px ' + MONO;
     x.font = font;
     var adv = x.measureText('0').width;
@@ -156,6 +158,7 @@
       cx: opts.cx == null ? 0.5 : opts.cx,
       cy: opts.cy == null ? 0.5 : opts.cy,
       line: opts.line || 13.5,          // CSS px between ticker rings
+      avoid: opts.avoid || null,        // boxes of copy the orbiting digits keep clear of, canvas CSS px
       interactive: opts.interactive !== false,
       intro: opts.intro !== false,
       assemble: !!opts.assemble,        // page-loader intro: glyphs orbit in and land on their own slots
@@ -164,6 +167,9 @@
       eventTarget: opts.eventTarget || canvas,
       wireRight: opts.wireRight == null ? 1 : opts.wireRight
     };
+    // opts.layout: returns { cx, cy, size, maxWidth, line, avoid } for the page as it is now. It is asked at
+    // every build, so copy that wraps differently (fonts arriving, a resize) never leaves the cherry in an old place
+    function take(l) { ['cx', 'cy', 'size', 'maxWidth', 'line', 'avoid'].forEach(function (k) { if (l[k] != null) o[k] = l[k]; }); }
     var ownCtx = canvas.getContext('2d'), ctx = ownCtx;
     var stage = null, unstageNext = false, hox = 0, hoy = 0;
     var pal = PALETTES[o.palette];
@@ -171,10 +177,12 @@
 
     var dpr = 1, W = 0, H = 0, cssW = 0, cssH = 0, ppu = 1, ox = 0, oy = 0;
     var atlas = null, fontReady = false, built = false;
+    var batch = null; // all glyphs of a frame in a few draw calls (Batch in js/glyph-kit.js); null: one by one
+    function flush() { if (batch) batch.flush(ctx, atlas, ctx.canvas.width, ctx.canvas.height); }
     var rings = [[], []], stems = [], leafRows = [], leafLine = null, marketRings = {};
     var glyphCount = 0, advW = 0.03, lsW = 0.06;
     var source = null, pendingSource, swapT = -10;
-    var running = false, raf = 0, lastT = 0, visible = true;
+    var running = false, raf = 0, lastT = 0, pace = C.pace(), visible = true;
 
     var st = {
       yaw: 0, pitch: -0.1, userYaw: 0, yawV: 0, parX: 0, parY: 0,
@@ -187,10 +195,9 @@
 
     /* ---------- build ---------- */
     function measure() {
-      var rect = canvas.getBoundingClientRect();
-      cssW = Math.max(1, rect.width); cssH = Math.max(1, rect.height);
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = Math.round(cssW * dpr); H = Math.round(cssH * dpr);
+      if (opts.layout) take(opts.layout());
+      var f = C.fit(canvas);
+      cssW = Math.max(1, f.w); cssH = Math.max(1, f.h); dpr = f.dpr; W = f.W; H = f.H;
       if (canvas.width !== W) canvas.width = W;
       if (canvas.height !== H) canvas.height = H;
       ppu = Math.min(cssH * o.size / 2.8, cssW * o.maxWidth / 2.5);
@@ -201,6 +208,7 @@
       measure();
       var line = clamp(o.line * (cssW < 640 ? 0.92 : 1), 9, 20);
       var fontCss = line * 0.8;
+      if (C.GlyphBatch) C.GlyphBatch.drop(atlas);
       atlas = buildAtlas(pal, Math.round(fontCss * dpr * 10) / 10);
       lsW = line / ppu;
       advW = (atlas.adv / dpr) * 1.06 / ppu;
@@ -303,6 +311,7 @@
     // pointer wake: up to 16 samples of [x, y, ax, ay, weight] rebuilt every frame
     var HOLE_R = 96, WAKE_SIG = 64, WAKE_MAX = 16;
     var trail = [], WK = new Float32Array(WAKE_MAX * 5), wakeN = 0, WAKE_K = 0, WAKE_CUT = 0;
+    var sweepAt = null; // where the next section's edge crosses this canvas (js/flow.js)
     var fine = !window.matchMedia || matchMedia('(hover: hover) and (pointer: fine)').matches;
     function buildWake() {
       wakeN = 0;
@@ -341,6 +350,14 @@
     var asm = { on: o.assemble && !reduced, tA: -1, speed: 1, sp: 1, k: 1, part: 0 };
     var ASM_END = 17.5, ORB_CY = -0.22;
     function frac(x) { return x - Math.floor(x); }
+    function nearText(x, y) {
+      var m = 0;
+      for (var i = 0; i < o.avoid.length; i++) {
+        var q = o.avoid[i], dx = Math.max(q[0] - x, 0, x - q[2]), dy = Math.max(q[1] - y, 0, y - q[3]);
+        var c = 1 - ss(6, 64, Math.sqrt(dx * dx + dy * dy)); if (c > m) m = c;
+      }
+      return m;
+    }
     function assemble(sx, sy, rnd, ri, alpha) {
       var r0 = rnd[ri], r1 = rnd[ri + 1], r2 = rnd[ri + 2], tA = asm.tA;
       var late = frac(r1 * 13.7 + r2 * 5.3) < 0.3;
@@ -367,6 +384,8 @@
       var aF = ((late ? 0.5 : 0.35) + (late ? 0.5 : 0.65) * depth) * Math.min(1, ex * 2.4) * (1 - st.wire * 0.93);
       // the ring dims where it passes behind the fruit
       if (late && Z < 0 && Math.abs(X) < 1.25) aF *= 1 - 0.75 * ss(1.0, 1.9, tA) * ss(0, 0.5, -Z);
+      // once the copy is on screen the ring thins out in front of it
+      if (o.avoid && tA > 2.7) aF *= 1 - 0.97 * nearText(px / dpr, py / dpr) * ss(2.7, 4.3, tA);
       FX.x = px + (sx - px) * b; FX.y = py + (sy - py) * b;
       FX.a = aF + (alpha - aF) * b;
       FX.v += (1 - b) * 0.15;
@@ -437,6 +456,8 @@
           FX.v += amp / (120 * dpr) * 0.6;
         }
       }
+      // the next section's edge lifts glyphs off their slots as it slides over the hero
+      if (sweepAt && !FX.skip) C.Flow.sweep(FX, sweepAt, rnd[ri], rnd[ri + 1], rnd[ri + 2], t, dpr);
     }
     function scrambled(k, salt) {
       if (FX.scr >= 2) return 1 + (((k * 7919 + salt * 104729 + ((t * (FX.scr === 2 ? 2.2 : 9)) | 0) * 31) >>> 0) % 10); // digits only
@@ -446,6 +467,7 @@
     /* ---------- drawing: body ---------- */
     function drawFill(ci, alpha) {
       if (!pal.fill || alpha < 0.01) return;
+      flush();
       var ch = GEO.cherries[ci], c = rc[ci], ps = persp(c[2]);
       var sx = ox + c[0] * ps * ppu * dpr, sy = oy - c[1] * ps * ppu * dpr, R = ch.r * ps * ppu * dpr;
       var g = ctx.createRadialGradient(sx - R * 0.35, sy - R * 0.42, R * 0.08, sx, sy, R * 1.04);
@@ -500,6 +522,7 @@
           var tx1 = tx * cyw + tz * syw, tz1 = -tx * syw + tz * cyw, ty2 = -tz1 * spt;
           var wsc = Math.sqrt(tx1 * tx1 + ty2 * ty2); if (wsc < 0.2) wsc = 0.2;
           var dw = cw * ps * wsc, dh = chh * ps;
+          if (batch) { batch.push(ps * wsc, 0, 0, ps, FX.x, FX.y, FX.a, g, row); continue; }
           ctx.globalAlpha = FX.a;
           ctx.drawImage(img, g * cw, row * chh, cw, chh, FX.x - dw * 0.5, FX.y - dh * 0.5, dw, dh);
         }
@@ -510,6 +533,7 @@
     var P = [0, 0, 0], Q = [0, 0, 0], T3 = [0, 0, 0];
     function glyphRot(g, row, x, y, ang, sc, alpha) {
       var A = atlas, c = Math.cos(ang) * sc, s = Math.sin(ang) * sc;
+      if (batch) { batch.push(c, s, -s, c, x, y, alpha, g, row); return; }
       ctx.globalAlpha = alpha;
       ctx.setTransform(c, s, -s, c, x, y);
       ctx.drawImage(A.c, g * A.cw, row * A.ch, A.cw, A.ch, -A.cw / 2, -A.ch / 2, A.cw, A.ch);
@@ -556,6 +580,7 @@
       var lam = Math.max(0, flip * (nx1 * L[0] + ny2 * L[1] + nz2 * L[2]));
       // solid silhouette under the leaf glyphs, so the leaf reads as being in front of the headline
       if (pal.leafFill && curFillA > 0.01) {
+        flush();
         ctx.globalAlpha = curFillA * st.partA[4];
         ctx.fillStyle = pal.leafFill;
         ctx.beginPath();
@@ -789,7 +814,7 @@
     function frame(now) {
       raf = 0;
       if (!running) return;
-      var tt = now / 1000, dt = Math.min(0.05, lastT ? tt - lastT : 0.016);
+      var tt = now / 1000, dt = pace(lastT ? tt - lastT : 0.016);
       lastT = tt; t = tt;
       if (!built || !fontReady) { schedule(); return; }
       if (st.introT0 < 0) st.introT0 = t;
@@ -838,12 +863,14 @@
         stage.ctx.setTransform(1, 0, 0, 1, 0, 0); stage.ctx.clearRect(0, 0, stage.canvas.width, stage.canvas.height);
         stage = null; unstageNext = false;
       }
-      if (stage) { ctx = stage.ctx; ox = stage.x * dpr; oy = stage.y * dpr; }
+      if (stage) { ctx = stage.ctx; ox = stage.x; oy = stage.y; }
       else { ctx = ownCtx; ox = hox; oy = hoy; }
+      sweepAt = C.Flow && !stage ? C.Flow.edge(canvas, dpr) : null;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       if (stage) ctx.clearRect(0, 0, stage.canvas.width, stage.canvas.height);
       else ctx.clearRect(0, 0, W, H);
+      batch = C.GlyphBatch && C.GlyphBatch.ready() ? C.GlyphBatch : null;
 
       var glyphA = 1 - st.wire * 0.93;
       var fillA = (st.introDone ? 1 : ss(1.0, 2.6, t - st.introT0)) * (1 - st.wire * 0.9);
@@ -857,6 +884,7 @@
         else if (part < 4) drawStem(part - 2, glyphA * st.partA[part]);
         else drawLeaf(glyphA * st.partA[4]);
       }
+      flush();
       if (st.wire > 0.01) {
         drawWireBody(st.wire);
         drawPricePath(ss(0.25, 0.9, st.wire));
@@ -930,8 +958,10 @@
     var io = new IntersectionObserver(function (es) { visible = es[0].isIntersecting; sync(); }, { rootMargin: '120px' });
     io.observe(canvas);
     document.addEventListener('visibilitychange', sync);
+    var covered = false;
+    if (C.Flow) C.Flow.cover(canvas, function (c) { covered = c; sync(); });
     function sync() {
-      var should = visible && !document.hidden;
+      var should = visible && !covered && !document.hidden;
       if (should && !running) { running = true; lastT = 0; schedule(); }
       else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     }
@@ -940,9 +970,10 @@
       clearTimeout(rsT);
       rsT = setTimeout(function () { if (fontReady) { build(); bridge = null; } }, 120);
     }).observe(canvas);
+    C.onScale(function () { if (fontReady && !stage) { build(); bridge = null; } });
 
-    var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 12px "Geist Mono"') : Promise.resolve();
-    Promise.race([fontsP, new Promise(function (res) { setTimeout(res, 1500); })]).then(function () {
+    // opts.fonts: fonts of the copy around the cherry; it starts once they are in and the copy stands still
+    C.fonts(['500 12px "Geist Mono"'].concat(opts.fonts || [])).then(function () {
       fontReady = true; build(); sync();
     });
 
@@ -968,18 +999,17 @@
           : [off, off, off, off, on];
       },
       setLayout: function (l) {
-        ['cx', 'cy', 'size', 'maxWidth', 'line'].forEach(function (k) { if (l[k] != null) o[k] = l[k]; });
+        take(l);
         if (fontReady) { build(); bridge = null; }
       },
       glyphs: function () { return glyphCount; },
       // current pose and placement in viewport CSS px, for the page loader handoff
       view: function () {
-        var r = canvas.getBoundingClientRect();
-        // the browser paints a canvas snapped to whole device pixels, so snap the same way
-        var L = Math.round(r.left * dpr) / dpr, T = Math.round(r.top * dpr) / dpr;
-        return { x: L + hox / dpr, y: T + hoy / dpr, ppu: ppu, ready: built && fontReady, at: asm.on ? asm.tA : 99 };
+        if (!built) measure();   // the place is known before the fonts are
+        var f = C.fit(canvas);
+        return { x: f.x + hox * f.kx, y: f.y + hoy * f.ky, ppu: ppu, ready: built && fontReady, at: asm.on ? asm.tA : 99 };
       },
-      // page loader: render into its canvas until handed back
+      // page loader: render into its canvas until handed back; x, y in that canvas's own pixels
       stage: function (cv) { stage = { canvas: cv, ctx: cv.getContext('2d'), x: 0, y: 0 }; unstageNext = false; },
       place: function (x, y) { if (stage) { stage.x = x; stage.y = y; } },
       unstage: function () { if (stage) unstageNext = true; asm.sp = 1; },
@@ -995,5 +1025,17 @@
     GLYPHS: GLYPHS, leafPoint: leafPoint, leafHalfWidth: leafHalfWidth,
     atlas: function (fontPx) { return buildAtlas(PALETTES.hero, fontPx); }
   };
+  // One late frame must not make the picture jump, so a frame moves it by 50 ms at most. Where every frame
+  // is late (no graphics card, a busy computer) that limit would play the intro in slow motion, so there it
+  // follows the usual frame time. C.pace() returns step(gap): seconds since the last frame in, seconds to move out.
+  C.pace = function () {
+    var usual = 0.016;
+    return function (gap) {
+      var most = Math.min(0.15, Math.max(0.05, usual * 1.2));
+      usual += (Math.min(gap, 0.25) - usual) * 0.25;
+      return Math.min(gap, most);
+    };
+  };
+
   C.GlyphCherry = GlyphCherry;
 })();

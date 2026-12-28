@@ -1,0 +1,11 @@
+The three fonts in this folder are used under the SIL Open Font License 1.1
+(https://openfontlicense.org). They are the Latin files served by Google Fonts, unchanged.
+
+montserrat-latin-400-v31.woff2
+  Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+
+instrument-sans-latin-v4.woff2
+  Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+
+geist-mono-latin-v6.woff2
+  Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)

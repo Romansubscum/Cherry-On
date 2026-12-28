@@ -32,10 +32,9 @@
       draw(ctx, W, H, theme(), ptr, reveal);
     }
     function size() {
-      var r = canvas.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = r.width; H = r.height;
-      canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+      var f = C.fit(canvas);
+      dpr = f.dpr; W = f.w; H = f.h;
+      canvas.width = f.W; canvas.height = f.H;
       paint();
     }
     function animate() {
@@ -48,6 +47,7 @@
       })(t0);
     }
     new ResizeObserver(function () { size(); }).observe(canvas);
+    C.keepFit(canvas, size);
     new IntersectionObserver(function (es) {
       if (es[0].isIntersecting && !shown) { shown = true; if (!reduced) animate(); }
     }, { threshold: 0.2 }).observe(canvas);

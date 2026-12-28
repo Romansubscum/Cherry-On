@@ -7,8 +7,9 @@
  * scramble around the cursor, the stack follows the pointer, drag spins it
  * with inertia and a click sends a burst through the glyphs.
  *
- * Plain Canvas 2D with a pre-shaded sprite atlas (two ramps: cherry for the
- * draft, neutral for published notes).
+ * Sprites come from a pre-shaded atlas (two ramps: cherry for the draft, neutral
+ * for published notes) and go out in one WebGL draw call, or one by one on the
+ * 2D canvas where WebGL 2 is missing (Batch in glyph-kit.js).
  */
 (function () {
   'use strict';
@@ -94,7 +95,7 @@
   }
 
   function buildAtlas(fontPx) {
-    var c = document.createElement('canvas'), x = c.getContext('2d');
+    var c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: !!(C.GlyphBatch && C.GlyphBatch.ready()) });
     var font = '500 ' + fontPx + 'px ' + MONO;
     x.font = font;
     var adv = x.measureText('0').width;
@@ -111,9 +112,11 @@
   function GlyphStack(canvas, opts) {
     opts = opts || {};
     var ctx = canvas.getContext('2d');
-    var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, calm = 0;
     var et = opts.eventTarget || canvas;
     var dpr = 1, W = 0, H = 0, ppu = 1, ox = 0, oy = 0, atlas = null, ready = false;
+    var batch = null; // all glyphs of a sheet in one draw call (Batch in js/glyph-kit.js); null: one by one
+    function flush() { if (batch) batch.flush(ctx, atlas, W, H); }
     var sheets = [], t = 0, lastT = 0, running = false, raf = 0, visible = false;
     var st = { yaw: -0.06, pitch: 0.1, userYaw: 0, yawV: 0, parX: 0, parY: 0, introT0: -1 };
     var mouse = { x: -9999, y: -9999, sx: -9999, sy: -9999, inside: false, hov: 0, down: false, lx: 0, moved: 0, t: 0 };
@@ -121,13 +124,13 @@
     var CAM = 4.2, YAW0 = -0.06, PITCH0 = 0.1, lift = 0;
 
     function build() {
-      var rect = canvas.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = Math.round(rect.width * dpr); H = Math.round(rect.height * dpr);
-      canvas.width = Math.max(1, W); canvas.height = Math.max(1, H);
-      var narrow = rect.width < 520;
-      ppu = Math.min(rect.height * (narrow ? 0.74 : 0.62), rect.width * (narrow ? 0.62 : 0.46)) / SH;
+      var f = C.fit(canvas);
+      dpr = f.dpr; W = f.W; H = f.H;
+      canvas.width = W; canvas.height = H;
+      var narrow = f.w < 520;
+      ppu = Math.min(f.h * (narrow ? 0.74 : 0.62), f.w * (narrow ? 0.62 : 0.46)) / SH;
       ox = W * (opts.cx || (narrow ? 0.46 : 0.66)); oy = H * (opts.cy || (narrow ? 0.54 : 0.52));
+      if (C.GlyphBatch) C.GlyphBatch.drop(atlas);
       atlas = buildAtlas(Math.max(6, ROW * ppu * dpr * 0.78));
       var r = C.rng(opts.seed || 2026);
       sheets = NOTES.map(function (note, i) {
@@ -158,7 +161,7 @@
     // sheet i: fanned like a hand of cards around a pivot below the stack, set back in depth
     function sheetPose(i) {
       // a staircase in depth: each older note sits further back, to the left and a little higher
-      var spread = i * (0.075 + 0.008 * Math.sin(t * 0.6 + i));
+      var spread = i * (0.075 + 0.008 * Math.sin(calm * 0.6 + i));
       return { ang: spread, dz: -i * 0.34, dx: -i * 0.17, dy: i * 0.1 };
     }
 
@@ -173,7 +176,7 @@
     var PT = [0, 0, 0, 0];
     // paper curl; the front sheet now and then lifts its top-right corner like a page being turned
     function curl(s, u, v0) {
-      var z = 0.07 * Math.sin(u * 3.1) * (1 - v0) + 0.04 * Math.sin(t * 0.9 + s.i + u * 2) * u * (1 - v0);
+      var z = 0.07 * Math.sin(u * 3.1) * (1 - v0) + 0.04 * Math.sin(calm * 0.9 + s.i + u * 2) * u * (1 - v0);
       if (s.i === 0 && lift > 0) { var c = u * (1 - v0); z += lift * 0.34 * c * c * c; }
       return z;
     }
@@ -193,6 +196,7 @@
       for (k = 1; k <= n; k++) { sheetPoint(s, pose, ca, sa, 1 + M, -M + (1 + 2 * M) * k / n, q); EDGE.push(q[0], q[1]); }
       for (k = n - 1; k >= 0; k--) { sheetPoint(s, pose, ca, sa, -M + (1 + 2 * M) * k / n, 1 + M, q); EDGE.push(q[0], q[1]); }
       for (k = n - 1; k >= 1; k--) { sheetPoint(s, pose, ca, sa, -M, -M + (1 + 2 * M) * k / n, q); EDGE.push(q[0], q[1]); }
+      flush();
       ctx.save();
       ctx.globalCompositeOperation = 'destination-out';
       ctx.globalAlpha = 1;
@@ -232,6 +236,7 @@
         if (fall > 0.01) { var bd = Math.sqrt(bd2) + 0.01, amp = Math.exp(-3.2 * bt) * (1 - Math.exp(-22 * bt)) * 120 * dpr * fall; x += bxx / bd * amp; y += byy / bd * amp; }
       }
       var A = atlas, shade = val > 1.02 ? NS - 1 : clamp((val * (NS - 2)) | 0, 1, NS - 2);
+      if (batch) { batch.push(ax / sx0, ay / sx0, bx / sy0, by / sy0, x, y, clamp(alpha, 0, 1), g, rp * NS + shade); return; }
       ctx.globalAlpha = clamp(alpha, 0, 1);
       ctx.setTransform(ax / sx0, ay / sx0, bx / sy0, by / sy0, x, y);
       ctx.drawImage(A.c, g * A.cw, (rp * NS + shade) * A.ch, A.cw, A.ch, -A.cw / 2, -A.ch / 2, A.cw, A.ch);
@@ -248,7 +253,7 @@
           else if (d < straight + Math.PI * r) { var a1 = (d - straight) / r; x = cxw - r * Math.cos(a1); y = topw + r + straight + r * Math.sin(a1); }
           else if (d < 2 * straight + Math.PI * r) { x = cxw + r; y = topw + r + straight - (d - straight - Math.PI * r); }
           else { var a2 = (d - 2 * straight - Math.PI * r) / r; x = cxw + r * Math.cos(a2); y = topw + r - r * Math.sin(a2); }
-          var glint = 0.5 + 0.5 * Math.sin(d * 9 - t * 2.4 + phase);
+          var glint = 0.5 + 0.5 * Math.sin(d * 9 - calm * 2.4 + phase);
           sheetGlyph(s, pose, ca, sa, sx0, sy0, 0.88 + x / SW, y / SH, 0.02, DOTG, 1, 0.45 + 0.5 * glint * glint, k, 0);
         }
       }
@@ -268,6 +273,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
     var LX = -0.38, LY = 0.52, LZ = 0.76;
+    var sweepAt = null, SF = { x: 0, y: 0, a: 1, v: 0, scr: 0, skip: false };
     function drawSheet(s, alphaPart) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       var pose = sheetPose(s.i), ca = Math.cos(pose.ang), sa = Math.sin(pose.ang);
@@ -346,6 +352,14 @@
             }
           }
           if (scr) g = 1 + (((idx * 7919 + s.i * 104729 + ((t * 14) | 0) * 31) >>> 0) % (NG - 2));
+          // the next section's edge lifts glyphs off the sheets as it slides over the hero (js/flow.js)
+          if (sweepAt) {
+            SF.x = x; SF.y = y; SF.a = a; SF.v = 0; SF.scr = 0; SF.skip = false;
+            C.Flow.sweep(SF, sweepAt, s.rnd[ri], s.rnd[ri + 1], s.rnd[ri + 2], t, dpr);
+            if (SF.skip) continue;
+            x = SF.x; y = SF.y; a = SF.a; boost += SF.v;
+            if (SF.scr) { scr = true; g = 1 + (((idx * 7919 + s.i * 104729 + ((t * 9) | 0) * 31) >>> 0) % 10); }
+          }
           var head = row === 0 || row === 2 ? 0.25 : 0;
           var fresh = s.note.draft && typed - idx < 18 ? (18 - (typed - idx)) / 18 : 0;
           var v, rp = ramp;
@@ -355,6 +369,7 @@
             v = 0.1 + 0.78 * GL[idx] + head + boost + fresh * 0.6 - (s.note.draft ? 0 : 0.04 + s.i * 0.06);
           }
           var shade = fresh > 0.9 && !paper ? NS - 1 : clamp((v * (NS - 2)) | 0, 1, NS - 2);
+          if (batch) { batch.push(ax / sx0, ay / sx0, bx / sy0, by / sy0, x, y, clamp(a, 0, 1), g, rp * NS + shade); continue; }
           ctx.globalAlpha = clamp(a, 0, 1);
           ctx.setTransform(ax / sx0, ay / sx0, bx / sy0, by / sy0, x, y);
           ctx.drawImage(img, g * cw, (rp * NS + shade) * chh, cw, chh, -cw / 2, -chh / 2, cw, chh);
@@ -369,6 +384,7 @@
         var px2 = (u2 - 0.5) * SW + COL * 0.6, py2 = (0.5 - v2) * SH + SH * 0.9;
         project(px2 * ca - py2 * sa + pose.dx, px2 * sa + py2 * ca - SH * 0.9 + pose.dy, pose.dz + curl(s, u2, v2), PT);
         if (Math.sin(t * 9) > -0.2) {
+          flush();
           ctx.globalAlpha = 0.9;
           ctx.fillStyle = '#ff5a72';
           ctx.fillRect(PT[0] - 2 * dpr, PT[1] - ROW * ppu * dpr * 0.45, 3.5 * dpr * PT[3], ROW * ppu * dpr * 0.85);
@@ -380,7 +396,7 @@
       raf = 0;
       if (!running) return;
       var tt = now / 1000, dt = Math.min(0.05, lastT ? tt - lastT : 0.016);
-      lastT = tt; t = tt;
+      lastT = tt; t = tt; calm = reduced ? 0 : tt;           // the clock of the idle drift; stands still for reduced motion
       if (!ready) { schedule(); return; }
       if (st.introT0 < 0) st.introT0 = t;
       var motion = reduced ? 0 : 1;
@@ -400,8 +416,11 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, W, H);
+      sweepAt = C.Flow ? C.Flow.edge(canvas, dpr) : null;
+      batch = C.GlyphBatch && C.GlyphBatch.ready() ? C.GlyphBatch : null;
       // back sheets first
       for (var i = sheets.length - 1; i >= 0; i--) drawSheet(sheets[i], 1);
+      flush();
       ctx.globalAlpha = 1;
       schedule();
     }
@@ -437,15 +456,17 @@
 
     new IntersectionObserver(function (es) { visible = es[0].isIntersecting; sync(); }, { rootMargin: '120px' }).observe(canvas);
     document.addEventListener('visibilitychange', sync);
+    var covered = false;
+    if (C.Flow) C.Flow.cover(canvas, function (c) { covered = c; sync(); });
     function sync() {
-      var should = visible && !document.hidden;
+      var should = visible && !covered && !document.hidden;
       if (should && !running) { running = true; lastT = 0; schedule(); }
       else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     }
     var rsT = 0;
     new ResizeObserver(function () { clearTimeout(rsT); rsT = setTimeout(function () { if (ready) build(); }, 120); }).observe(canvas);
-    var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 12px "Geist Mono"') : Promise.resolve();
-    Promise.race([fontsP, new Promise(function (res) { setTimeout(res, 1500); })]).then(function () { build(); sync(); });
+    C.keepFit(canvas, function () { if (ready) build(); });
+    C.fonts('500 12px "Geist Mono"').then(function () { C.turn(canvas, function () { build(); sync(); }); });
   }
 
   C.GlyphStack = GlyphStack;

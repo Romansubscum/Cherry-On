@@ -3,15 +3,70 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- page transition: the next page rises as one sheet, the site sinks. Between app pages: a short fade.
+       Inline and first in <head>: Chrome decides at the first frame whether a page takes part. -->
+  <style>
+    @view-transition { navigation: auto; }
+    .nav { view-transition-name: nav; }
+    .vt-on .vt-edge { view-transition-name: edge; }
+    ::view-transition { background: #070708; }
+    ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+    ::view-transition-old(root) { animation: vt-sink .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-new(root) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-group(edge) { animation: none; }
+    ::view-transition-new(edge) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both, vt-out .9s linear both; }
+    ::view-transition-group(nav) { z-index: 2; animation: none; }
+    ::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: .4s; animation-fill-mode: both; }
+    html:active-view-transition-type(back)::view-transition-old(root) { z-index: 1; animation-name: vt-drop; }
+    html:active-view-transition-type(back)::view-transition-new(root) { animation-name: vt-surface; }
+    html:active-view-transition-type(back)::view-transition-new(edge) { animation-name: vt-drop, vt-in; }
+    @keyframes vt-rise { from { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-drop { to { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-sink { to { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-surface { from { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-out { 82% { opacity: 1; } to { opacity: 0; } }
+    @keyframes vt-in { from { opacity: 0; } 12% { opacity: 1; } }
+    @keyframes vt-fade { from { opacity: 0; } }
+    html:active-view-transition-type(inapp)::view-transition { background: none; }
+    html:active-view-transition-type(inapp)::view-transition-old(root) { animation: none; }
+    html:active-view-transition-type(inapp)::view-transition-new(root) { animation: vt-fade .22s ease both; }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root), html:active-view-transition-type(back)::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root), html:active-view-transition-type(back)::view-transition-new(root) { animation: vt-fade .2s ease both !important; }
+      .vt-on .vt-edge { view-transition-name: none; }
+    }
+  </style>
+  <script>
+    // __arrive resolves when the page is about to land; the headline waits for it (js/main.js)
+    (function () {
+      var root = document.documentElement, done;
+      window.__arrive = new Promise(function (r) { done = r; });
+      if (!('PageRevealEvent' in window)) return done();
+      function quiet(vt) { [vt.ready, vt.finished, vt.updateCallbackDone].forEach(function (p) { p.catch(function () {}); }); }
+      addEventListener('pagereveal', function (e) {
+        var vt = e.viewTransition, a = window.navigation && navigation.activation;
+        if (!vt) return done();
+        quiet(vt);
+        if (a && a.navigationType === 'traverse' && a.from && a.entry && a.from.index > a.entry.index) vt.types.add('back');
+        if (a && a.from && a.from.url && new URL(a.from.url).pathname.indexOf('/app/') >= 0 && a.navigationType !== 'traverse') vt.types.add('inapp');
+        root.classList.add('vt-on');
+        vt.ready.then(function () { setTimeout(done, 520); }, done);
+        function off() { root.classList.remove('vt-on'); done(); }
+        vt.finished.then(off, off);
+      });
+      addEventListener('pageswap', function (e) { if (e.viewTransition) quiet(e.viewTransition); });
+      setTimeout(done, 2600);
+    })();
+  </script>
   <title>Dashboard | Cherry app</title>
   <meta name="description" content="Your Cherry portfolio: value, positions, strategies and recent activity.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#131416">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <script>try{var s=JSON.parse(localStorage.getItem('cherry-app-state')||'{}');if(s.theme)document.documentElement.setAttribute('data-theme',s.theme)}catch(e){}</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@400&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="../assets/fonts/montserrat-latin-400-v31.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/instrument-sans-latin-v4.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/geist-mono-latin-v6.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
   <link rel="stylesheet" href="../css/style.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
@@ -21,9 +76,11 @@
   <main id="main" data-view></main>
   <footer data-app-foot></footer>
 
+  <script src="../js/fit.js"></script>
   <script src="js/app-logo.js"></script>
   <script src="js/app-data.js"></script>
   <script src="../js/glyph-marks.js"></script>
+  <script src="../js/lines.js"></script>
   <script src="../js/word-reveal.js"></script>
   <script src="js/app-shell.js"></script>
   <script src="js/app-charts.js"></script>

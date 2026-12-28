@@ -13,7 +13,7 @@
 
   function stepsHtml(names, now) {
     return '<ol class="steps" style="--n:' + names.length + '" aria-label="Progress">' + names.map(function (n, i) {
-      return '<li class="' + (i < now ? 'is-done' : i === now ? 'is-now' : '') + '"' + (i === now ? ' aria-current="step"' : '') + '>' + (i + 1) + ' · ' + n + '</li>';
+      return '<li class="' + (i < now ? 'is-done' : i === now ? 'is-now' : '') + '"' + (i === now ? ' aria-current="step"' : '') + '>' + n + '</li>';
     }).join('') + '</ol>';
   }
   function row(k, v, cls) { return '<div class="dw__row' + (cls ? ' ' + cls : '') + '"><span>' + k + '</span><span>' + v + '</span></div>'; }
@@ -23,10 +23,10 @@
   function blocked(inst, kind) {
     var st = S.state;
     if (!st.connected) return 'connect';
-    if (inst.paused) return 'Deposits and withdrawals are paused while the hedge is open.';
+    if (inst.paused) return 'Opens again when the hedge closes.';
     if (st.chain !== inst.chain) return 'switch';
-    if (kind === 'deposit' && !st.approved) return 'Your wallet is not approved for the private pilot.';
-    if (kind === 'deposit' && st.stale) return 'Deposits are held until the price feed refreshes.';
+    if (kind === 'deposit' && !st.approved) return 'Opens once your wallet is approved.';
+    if (kind === 'deposit' && st.stale) return 'Opens once the price feed refreshes.';
     return null;
   }
 
@@ -49,7 +49,7 @@
     var names = ['Amount', 'Quote', 'Confirm', 'Result'];
     var box = S.openModal(S.modalHead('Deposit') + '<div class="modal__body" data-flow></div>', { width: 480 });
     var body = $('[data-flow]', box);
-    function head() { return '<p class="flow-title"><b>' + strat.name + ' · ' + inst.pair + '</b> · ' + inst.chain + ' · fee tier ' + inst.fee + '</p>' + stepsHtml(names, step); }
+    function head() { return '<p class="flow-title"><b>' + strat.name + '</b> ' + inst.pair + ' on ' + inst.chain + '</p>' + stepsHtml(names, step); }
     function render() {
       if (step === 0) {
         var bal = A.WALLET.balances[asset];
@@ -86,7 +86,7 @@
       } else if (step === 2) {
         body.innerHTML = head() +
           '<p class="dw__hint" style="font-size:14px">Approve ' + asset + ' first, then confirm the deposit in your wallet.</p>' +
-          '<button class="btn ' + (approved ? 'btn--outline' : 'btn--primary') + ' btn--block" type="button" data-approve' + (approved ? ' disabled' : '') + '>' + (approved ? 'Approved ✓' : 'Approve ' + asset) + '</button>' +
+          '<button class="btn ' + (approved ? 'btn--outline' : 'btn--primary') + ' btn--block" type="button" data-approve' + (approved ? ' disabled' : '') + '>' + (approved ? 'Approved' : 'Approve ' + asset) + '</button>' +
           '<button class="btn btn--primary btn--block" type="button" data-confirm' + (approved ? '' : ' disabled') + '>Confirm deposit</button>' +
           '<div data-wallet hidden class="state"><span class="spinner" aria-hidden="true"></span><p>Confirm in your wallet.</p></div>';
         var w = $('[data-wallet]', body);
@@ -114,10 +114,10 @@
           return;
         }
         var q = quote(inst, amount);
-        body.innerHTML = head() + '<div class="state"><span class="state__ico state__ico--ok" aria-hidden="true">✓</span><h3>Deposit confirmed</h3><p>' + F.num(q.shares, 2) + ' shares added to your position.</p></div>' +
+        body.innerHTML = head() + '<div class="state"><span class="state__ico state__ico--ok" aria-hidden="true">' + S.I.check + '</span><h3>Deposit confirmed</h3><p>' + F.num(q.shares, 2) + ' shares added to your position.</p></div>' +
           '<div class="dw__body" style="padding:0">' + row('Deposited', F.num(amount, 2) + ' ' + asset) + row('Shares received', F.num(q.shares, 2)) + '</div>' +
           '<div class="btn-row"><a class="btn btn--outline" href="#" data-close>View transaction</a><a class="btn btn--primary" href="strategy.html?i=' + inst.id + '#position">View position</a></div>';
-        S.toast('Deposit confirmed · ' + F.num(amount, 0) + ' ' + asset);
+        S.toast('Deposit confirmed: ' + F.num(amount, 0) + ' ' + asset);
       }, 1800);
     }
     render();
@@ -132,7 +132,7 @@
     var names = ['Amount', 'Preview', 'Confirm', 'Result'];
     var box = S.openModal(S.modalHead('Withdraw') + '<div class="modal__body" data-flow></div>', { width: 480 });
     var body = $('[data-flow]', box);
-    function head() { return '<p class="flow-title"><b>' + strat.name + ' · ' + inst.pair + '</b> · ' + inst.chain + '</p>' + stepsHtml(names, step); }
+    function head() { return '<p class="flow-title"><b>' + strat.name + '</b> ' + inst.pair + ' on ' + inst.chain + '</p>' + stepsHtml(names, step); }
     function render() {
       if (step === 0) {
         body.innerHTML = head() +
@@ -181,10 +181,10 @@
             return;
           }
           var p2 = preview(pos, shares);
-          body.innerHTML = head() + '<div class="state"><span class="state__ico state__ico--ok" aria-hidden="true">✓</span><h3>Withdrawal confirmed</h3><p>' + F.usd(p2.net) + ' USDC sent to your wallet.</p></div>' +
+          body.innerHTML = head() + '<div class="state"><span class="state__ico state__ico--ok" aria-hidden="true">' + S.I.check + '</span><h3>Withdrawal confirmed</h3><p>' + F.usd(p2.net) + ' USDC sent to your wallet.</p></div>' +
             '<div class="dw__body" style="padding:0">' + row('Amount received', F.usd(p2.net) + ' USDC') + row('Performance fee paid', F.usd(p2.fee)) + '</div>' +
             '<a class="btn btn--outline btn--block" href="#" data-close>View transaction</a>';
-          S.toast('Withdrawal confirmed · ' + F.usd(p2.net, 0));
+          S.toast('Withdrawal confirmed: ' + F.usd(p2.net, 0));
         }, 1800);
       }
     }

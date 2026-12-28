@@ -27,10 +27,9 @@
     var visible = false, running = false, raf = 0, prev = 0, s = -80, lastS = -80;
     var SPEED = 230, GAP = 260;           // px per second, px of empty rail between laps
     function layout() {
-      var rr = root.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = rr.width; H = rr.height;
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var rr = cv.getBoundingClientRect(), f = C.fit(cv);
+      dpr = f.dpr; W = rr.width; H = rr.height;
+      cv.width = f.W; cv.height = f.H;
       nodes = steps.map(function (st, i) {
         var a = $('.flow__art', st).getBoundingClientRect(), b = st.getBoundingClientRect();
         return { i: i, el: st, x: (b.left + b.right) / 2 - rr.left, y: a.bottom - rr.top, l: b.left - rr.left, r: b.right - rr.left, lit: -10 };
@@ -112,6 +111,7 @@
     document.addEventListener('visibilitychange', sync);
     var rt = 0;
     new ResizeObserver(function () { clearTimeout(rt); rt = setTimeout(layout, 60); }).observe(root);
+    C.keepFit(cv, layout);
     steps.forEach(function (st) {
       st.addEventListener('pointerenter', function () { if (!running) draw(performance.now() / 1000); });
       st.addEventListener('pointerleave', function () { if (!running) draw(performance.now() / 1000); });
@@ -126,25 +126,17 @@
   });
 
   /* ---------------- hero art + methodology diagrams ---------------- */
+  if (C.RangeLab) $$('[data-lab]').forEach(function (el) { C.RangeLab(el); });
   $$('[data-volsurface]').forEach(function (cv) { (C.GlyphSurface || C.VolSurface)(cv, cv.closest('[data-phero]') || cv); });
-  $$('[data-liqfield]').forEach(function (cv) {
-    var host = cv.closest('[data-phero]') || cv;
-    if (!C.GlyphObjects) { (C.GlyphField || C.LiquidityField)(cv, host); return; }
-    // PROTOTYPE: three candidate objects, switchable (?v=scales|vault|gears) until one is chosen
-    var seg = $('[data-seg="hero-obj"]', host), q = (location.search.match(/[?&]v=(\w+)/) || [])[1];
-    var obj = C.GlyphObjects(cv, host, q);
-    if (!seg || !C.segmented) return;
-    $$('button', seg).forEach(function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-value') === obj.name)); });
-    C.segmented(seg, function (v) { obj.set(v); history.replaceState(null, '', '?v=' + v + location.hash); });
-  });
+  $$('[data-object]').forEach(function (cv) { if (C.GlyphObjects) C.GlyphObjects(cv, cv.closest('[data-phero]') || cv, cv.getAttribute('data-object')); });
+  $$('[data-flowmap]').forEach(function (el) { if (C.GlyphFlowMap) C.GlyphFlowMap(el); });
   $$('[data-tape]').forEach(function (cv) { (C.GlyphTape || C.EventTape)(cv); });
   $$('[data-glyph404]').forEach(function (cv) { if (C.Glyph404) C.Glyph404(cv, cv.closest('[data-phero]') || cv); });
+  $$('[data-sign]').forEach(function (cv) { if (C.Glyph404) C.Glyph404(cv, cv.closest('[data-phero]') || cv, cv.getAttribute('data-sign')); });
   $$('[data-glyphstack]').forEach(function (cv) { if (C.GlyphStack) C.GlyphStack(cv, { eventTarget: cv.closest('[data-phero]') || cv }); });
   $$('[data-phase]').forEach(function (cv) {
-    var k = cv.getAttribute('data-phase');
-    if (k === 'cone') C.PhaseCone(cv);
-    else if (k === 'bracket') C.PhaseBracket(cv);
-    else if (k === 'delta') C.PhaseDelta(cv);
+    var make = C.GlyphPhase && C.GlyphPhase[cv.getAttribute('data-phase')];
+    if (make) make(cv);
   });
 
   /* ---------------- methodology: hedge state cycles ----------------
@@ -162,6 +154,7 @@
       i = k;
       var p = $('p', states[k]);
       desc.textContent = p ? p.textContent : '';
+      if (C.lines) C.lines(desc);
       states.forEach(function (s, j) {
         s.classList.toggle('is-active', j === k);
         s.classList.toggle('is-past', j < k);
@@ -183,15 +176,31 @@
     show(0);
   });
 
-  /* ---------------- formulas (KaTeX, with a plain-text fallback) ---------------- */
-  $$('[data-tex]').forEach(function (el) {
-    var tex = el.getAttribute('data-tex');
-    if (window.katex) {
-      try { window.katex.render(tex, el, { displayMode: true, throwOnError: false, output: 'html' }); return; } catch (e) {}
+  /* ---------------- formulas ----------------
+     KaTeX comes from a CDN, so the page never waits for it: it opens, the box keeps its height, and the formula
+     is drawn once the library is in. If that fails or takes over 4 s, the box shows the plain text from the HTML.
+     The checksums stop the browser from running a file that was changed on the CDN; a new version needs new ones. */
+  (function (boxes) {
+    if (!boxes.length) return;
+    var KATEX = 'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min', parts = 0;
+    var plain = boxes.map(function (el) { var s = el.textContent; el.textContent = ''; return s; });
+    function text(el, i) { el.textContent = plain[i]; el.classList.add('is-raw'); }
+    function fallback() { boxes.forEach(function (el, i) { if (!el.firstChild) text(el, i); }); }
+    function draw() {
+      if (++parts < 2) return;   // the styles and the script
+      boxes.forEach(function (el, i) {
+        el.classList.remove('is-raw');
+        try { window.katex.render(el.getAttribute('data-tex'), el, { displayMode: true, throwOnError: false, output: 'html' }); } catch (e) { text(el, i); }
+      });
     }
-    el.textContent = tex;
-    el.classList.add('is-raw');
-  });
+    var css = document.createElement('link'), js = document.createElement('script');
+    css.rel = 'stylesheet'; css.href = KATEX + '.css'; js.src = KATEX + '.js';
+    css.integrity = 'sha512-fHwaWebuwA7NSF5Qg/af4UeDx9XqUpYpOGgubo3yWu+b2IQR4UeQwbb42Ti7gVAjNtVoI/I9TEoYeu9omwcC6g==';
+    js.integrity = 'sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==';
+    [css, js].forEach(function (n) { n.crossOrigin = 'anonymous'; n.onload = draw; n.onerror = fallback; document.head.appendChild(n); });
+    setTimeout(fallback, 4000);
+  })($$('[data-tex]'));
+
   /* ---------------- cursor spotlight on KPI cards ---------------- */
   $$('[data-spot]').forEach(function (card) {
     card.addEventListener('pointermove', function (e) {
@@ -244,8 +253,6 @@
     });
     $$('[data-track="today"]').forEach(function (el) {
       el.style.left = pos(Date.now());
-      var b = el.querySelector('b');
-      if (b) b.textContent = 'Today · day ' + days;
     });
     $$('[data-tline] [data-date]').forEach(function (el) {
       var t = Date.parse(el.getAttribute('data-date') + 'T12:00:00Z');
@@ -286,8 +293,13 @@
   /* ---------------- portfolio: next note ---------------- */
   $$('[data-next-note]').forEach(function (el) {
     var due = Date.parse(el.getAttribute('data-next-note'));
-    var out = $('[data-next-in]', el);
+    var out = $('[data-next-in]', el), label = $('span', el), now = new Date();
     if (!out || isNaN(due)) return;
+    // notes come out at the end of a month: once the written date has passed, count to the next one
+    if (due < now) {
+      due = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0);
+      if (label) label.textContent = new Date(due).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    }
     var d = Math.ceil((due - Date.now()) / DAY);
     out.textContent = d > 1 ? 'In ' + d + ' days' : d === 1 ? 'Tomorrow' : 'Publishing now';
   });
@@ -296,7 +308,7 @@
   $$('[data-toc]').forEach(function (toc) {
     var links = $$('a[href^="#"]', toc);
     var secs = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); }).filter(Boolean);
-    function set(id) { links.forEach(function (a) { a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id); }); }
+    function set(id) { links.forEach(function (a) { if (a.getAttribute('href') === '#' + id) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); }); }
     var io = new IntersectionObserver(function () {
       // the last section whose top has passed the upper third of the viewport
       var cur = secs[0];
@@ -334,13 +346,21 @@
     function set(on, animate) {
       empty.hidden = on; full.hidden = !on;
       root.classList.toggle('is-connected', on);
+      C.walletOn = on;                                   // the deposit boxes in the hero open with it
+      document.dispatchEvent(new CustomEvent('cherry:state'));
       addrEls.forEach(function (el) { el.textContent = on ? ADDR : ''; el.hidden = !on; });
+      $$('[data-pos-off]').forEach(function (el) { el.hidden = on; });
+      $$('[data-pos-on]').forEach(function (el) { el.hidden = !on; });
       $$('.nav__cta, .menu .btn').forEach(function (b) { b.textContent = on ? ADDR : 'Connect'; });
       try { on ? sessionStorage.setItem(KEY, '1') : sessionStorage.removeItem(KEY); } catch (e) {}
       if (on && animate) $$('[data-countup]', full).forEach(function (el) { el.dispatchEvent(new CustomEvent('recount')); });
     }
-    connectBtns.forEach(function (b) {
-      b.addEventListener('click', function () {
+    // the header button reads "Connect" here, so it connects too; once connected it opens the app
+    connectBtns.concat($$('.nav__cta, .menu .btn')).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (root.classList.contains('is-connected')) return;
+        e.preventDefault();
+        if (b.getAttribute('aria-busy')) return;
         var orig = b.textContent;
         b.setAttribute('aria-busy', 'true');
         b.textContent = 'Connecting…';
@@ -348,8 +368,12 @@
           b.removeAttribute('aria-busy');
           b.textContent = orig;
           set(true, true);
-          var focus = $('[data-pos-focus]', full);
-          if (focus) focus.focus();
+          var focus = $('[data-pos-focus]', full), hero = $('.phero');
+          if (!focus) return;
+          focus.focus({ preventScroll: true });
+          // connected from the hero or the header: the boxes open in view, nothing scrolls away from them
+          if (hero && hero.getBoundingClientRect().bottom > innerHeight * 0.5 && window.scrollY < innerHeight * 0.4) return;
+          focus.scrollIntoView({ block: 'center' });
         }, 700);
       });
     });

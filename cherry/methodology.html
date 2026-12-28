@@ -3,19 +3,88 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- page transition: the next page rises as one sheet, this one sinks; going back reverses it.
+       Inline and first in <head>: Chrome decides at the first frame whether a page takes part. -->
+  <style>
+    @view-transition { navigation: auto; }
+    .nav { view-transition-name: nav; }
+    .vt-on .vt-edge { view-transition-name: edge; }
+    ::view-transition { background: #070708; }
+    ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+    ::view-transition-old(root) { animation: vt-sink .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-new(root) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-group(edge) { animation: none; }
+    ::view-transition-new(edge) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both, vt-out .9s linear both; }
+    ::view-transition-group(nav) { z-index: 2; animation: none; }
+    ::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: .4s; animation-fill-mode: both; }
+    html:active-view-transition-type(back)::view-transition-old(root) { z-index: 1; animation-name: vt-drop; }
+    html:active-view-transition-type(back)::view-transition-new(root) { animation-name: vt-surface; }
+    html:active-view-transition-type(back)::view-transition-new(edge) { animation-name: vt-drop, vt-in; }
+    @keyframes vt-rise { from { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-drop { to { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-sink { to { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-surface { from { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-out { 82% { opacity: 1; } to { opacity: 0; } }
+    @keyframes vt-in { from { opacity: 0; } 12% { opacity: 1; } }
+    @keyframes vt-fade { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root), html:active-view-transition-type(back)::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root), html:active-view-transition-type(back)::view-transition-new(root) { animation: vt-fade .2s ease both !important; }
+      .vt-on .vt-edge { view-transition-name: none; }
+    }
+  </style>
+  <script>
+    // __arrive resolves when the page is about to land; the headline waits for it (js/main.js)
+    (function () {
+      var root = document.documentElement, done;
+      // hidden-until-revealed copy must be hidden from the very first frame; shown anyway if the scripts never arrive
+      root.classList.remove('no-js');
+      setTimeout(function () { if (!root.classList.contains('js-ok')) root.classList.add('no-js'); }, 7000);
+      window.__arrive = new Promise(function (r) { done = r; });
+      if (!('PageRevealEvent' in window)) return done();
+      function quiet(vt) { [vt.ready, vt.finished, vt.updateCallbackDone].forEach(function (p) { p.catch(function () {}); }); }
+      addEventListener('pagereveal', function (e) {
+        var vt = e.viewTransition, a = window.navigation && navigation.activation;
+        if (!vt) return done();
+        quiet(vt);
+        if (a && a.navigationType === 'traverse' && a.from && a.entry && a.from.index > a.entry.index) vt.types.add('back');
+        root.classList.add('vt-on');
+        vt.ready.then(function () { setTimeout(done, 520); }, done);
+        function off() { root.classList.remove('vt-on'); done(); }
+        vt.finished.then(off, off);
+      });
+      addEventListener('pageswap', function (e) { if (e.viewTransition) quiet(e.viewTransition); });
+      setTimeout(done, 2600);
+    })();
+  </script>
   <title>Methodology | CherryOn</title>
   <meta name="description" content="How Cherry models volatility, manages concentrated liquidity ranges and hedges on-chain: the three phases of the strategy engine and the math behind them.">
   <meta name="theme-color" content="#131416">
   <meta property="og:title" content="Methodology | CherryOn">
   <meta property="og:description" content="How Cherry models volatility, manages concentrated liquidity ranges and hedges on-chain: the three phases of the strategy engine and the math behind them.">
+  <!-- share -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CherryOn">
+  <meta property="og:url" content="https://cherryon-seven.vercel.app/methodology.html">
+  <meta property="og:image" content="https://cherryon-seven.vercel.app/assets/og/methodology.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A volatility surface written in numbers">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://cherryon-seven.vercel.app/methodology.html">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://cherryon-seven.vercel.app/"},{"@type":"ListItem","position":2,"name":"Methodology","item":"https://cherryon-seven.vercel.app/methodology.html"}]}</script>
+  <!-- /share -->
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@400&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="assets/fonts/montserrat-latin-400-v31.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-v4.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/geist-mono-latin-v6.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/pages.css">
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body>
+  <i class="vt-edge" aria-hidden="true"></i>
   <a class="skip" href="#main">Skip to content</a>
 
   <!-- ============ NAV ============ -->
@@ -52,6 +121,7 @@
       <a href="strategies.html">Strategies</a>
       <a href="track-record.html">Track record</a>
       <a href="resources.html">Resources</a>
+      <p class="menu__more"><a href="security.html">Security</a><a href="faq.html">FAQ</a><a href="access.html">Request access</a></p>
       <a class="btn btn--outline" href="app/index.html">Launch app<svg class="btn__ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6.5 5H11v4.5" /></svg></a>
     </div>
   </header>
@@ -68,52 +138,33 @@
         <span class="corner corner--bl" aria-hidden="true"></span>
         <span class="corner corner--br" aria-hidden="true"></span>
         <div class="phero__body">
-          <p class="eyebrow reveal-hero">Cherry methodology</p>
-          <h1 class="phero__title reveal-hero" id="page-title">Quantitative strategy engine and risk management framework</h1>
-          <p class="phero__lead reveal-hero">A rigorous, volatility-aware model designed to execute narrow-range liquidity positioning across decentralized protocols. Our math-first approach minimizes tail risks while optimizing yield curves.</p>
+          <h1 class="phero__title phero__title--long phero__title--pair reveal-hero" id="page-title">Quantitative strategy engine and risk management framework</h1>
+          <p class="phero__lead reveal-hero">A volatility-aware model that keeps liquidity in a narrow range, moves it with the market and hedges the remaining exposure.</p>
         </div>
       </div>
     </section>
 
     <!-- ============ THREE STEP SUMMARY ============ -->
-    <section class="sect ruled" aria-label="The engine in three steps">
-      <div class="wrap trio">
-        <a class="trio__item reveal" href="#phase-1">
-          <span class="trio__idx">01 / Vol model <i></i></span>
-          <h3>Continuous volatility surface mapping</h3>
-          <p>Real-time monitoring of liquidity distribution curves and historical implied volatility indexes across automated market makers.</p>
-          <span class="trio__go">Phase 01 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></span>
-        </a>
-        <a class="trio__item reveal" href="#phase-2">
-          <span class="trio__idx">02 / Range management <i></i></span>
-          <h3>Dynamic range boundary recalibration</h3>
-          <p>Algorithmic recalculation of price range boundaries to align with current asset velocities, reducing exposure to impermanent loss.</p>
-          <span class="trio__go">Phase 02 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></span>
-        </a>
-        <a class="trio__item reveal" href="#phase-3">
-          <span class="trio__idx">03 / On-chain hedge <i></i></span>
-          <h3>Automated delta-neutral hedging</h3>
-          <p>Programmatic smart contract interactions executing micro-hedges to maintain balance sheet neutrality during rapid price deviations.</p>
-          <span class="trio__go">Phase 03 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></span>
-        </a>
-      </div>
+    <section class="jump ruled">
+      <nav class="wrap trio" aria-label="The engine in three steps">
+        <a class="trio__item reveal" href="#phase-1"><span>Continuous volatility surface mapping</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></a>
+        <a class="trio__item reveal" href="#phase-2"><span>Dynamic range boundary recalibration</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></a>
+        <a class="trio__item reveal" href="#phase-3"><span>Automated delta-neutral hedging</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4 8.5l4 4 4-4" /></svg></a>
+      </nav>
     </section>
 
     <!-- ============ PHASE 01 ============ -->
     <section class="phase ruled" id="phase-1" aria-labelledby="ph1-title">
       <div class="wrap phase__grid">
         <div class="phase__text reveal">
-          <p class="eyebrow">Phase 01</p>
           <h2 id="ph1-title">Vol-model: systematic volatility surface mapping</h2>
-          <p>Before committing capital to any pool, Cherry parses historical tick-level transaction telemetry to model instantaneous local volatilities. Our mathematical engines derive statistical bounds of price action over varying temporal horizons.</p>
-          <p>By evaluating directional trading momentum against depth-of-book indicators, the volatility engine projects estimated fee generation against impermanent loss risk parameters.</p>
+          <p>Before committing capital to any pool, Cherry parses historical tick data to model local volatility and derive statistical bounds of price over several horizons. It then weighs the expected fees against the risk of impermanent loss.</p>
         </div>
         <figure class="fig reveal">
           <div class="fig__frame">
-            <div class="fig__head"><span>Volatility model architecture</span><span>Fig. 01</span></div>
             <canvas data-phase="cone" role="img" aria-label="Tick returns feed a realized volatility estimate, which projects plus and minus one and two sigma price bounds over one hour, four hours and one day"></canvas>
           </div>
-          <figcaption>Simulated tick data. Bands are ±1σ and ±2σ bounds projected from realized volatility. Hover the cone to read a horizon.</figcaption>
+          <figcaption>Simulated tick data. The brighter a digit in the cone, the likelier that price. Lines mark ±1σ and ±2σ.</figcaption>
         </figure>
       </div>
     </section>
@@ -122,18 +173,61 @@
     <section class="phase phase--flip phase--tint ruled" id="phase-2" aria-labelledby="ph2-title">
       <div class="wrap phase__grid">
         <div class="phase__text reveal">
-          <p class="eyebrow">Phase 02</p>
-          <h2 id="ph2-title">Range management: dynamic position adjustment</h2>
-          <p>Once live, our execution systems continually optimize concentrated liquidity ranges. When asset prices approach mapped range thresholds, the position adjustment algorithm executes automated re-bracketing procedures.</p>
-          <p>This active footprint adjustment channels liquidity directly into active trading zones, maximizing fee capture velocity while minimizing exposure to toxic tail flow.</p>
+          <h2 id="ph2-title">Range management: dynamic&nbsp;position adjustment</h2>
+          <p>As price approaches the edge of a range, the algorithm re-brackets the position automatically. Liquidity stays in the active trading zone, where it captures more fees and is less exposed to toxic flow.</p>
         </div>
         <figure class="fig reveal">
           <div class="fig__frame">
-            <div class="fig__head"><span>Dynamic position re-bracketing</span><span>Fig. 02</span></div>
             <canvas data-phase="bracket" role="img" aria-label="Pool liquidity by price with the vault's concentrated position in cherry; when price reaches a trigger line the position re-brackets around the new price"></canvas>
           </div>
-          <figcaption>Simulated price path. Grey is pool liquidity, cherry is the vault's position; dashed lines are re-bracket triggers.</figcaption>
+          <figcaption>Simulated price path. White digits are pool liquidity, cherry digits the vault's position; dashed lines are re-bracket triggers.</figcaption>
         </figure>
+      </div>
+    </section>
+
+    <!-- ============ RANGE LAB ============ -->
+    <section class="lab ruled" id="lab" aria-labelledby="lab-title">
+      <div class="wrap">
+        <header class="sec-head reveal">
+          <div>
+            <h2 id="lab-title">Range lab: move the range, read the trade-off</h2>
+            <p class="lead-p">A narrow range earns more per dollar and falls out of the market sooner. Set volatility and a horizon, then drag the brackets.</p>
+          </div>
+        </header>
+        <div class="frame lab__frame reveal" data-lab>
+          <div class="lab__plot">
+            <canvas data-lab-canvas role="img" aria-label="Simulated price paths spread from today's price to the horizon. Paths inside the bracket are cherry and earn fees, paths outside are grey and idle. The distribution of final prices is stacked on the right."></canvas>
+            <span class="lab__grip" data-lab-grip="up" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5 6.2 8 3.2l3 3M5 9.8l3 3 3-3" /></svg></span>
+            <span class="lab__grip" data-lab-grip="down" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5 6.2 8 3.2l3 3M5 9.8l3 3 3-3" /></svg></span>
+          </div>
+          <div class="lab__ctl">
+          <div class="rng">
+            <label class="rng__k" for="lab-vol"><span>Volatility, a year</span><output for="lab-vol" data-lab-val="vol"></output></label>
+            <input id="lab-vol" type="range" min="20" max="140" step="1" value="62" data-lab-in="vol">
+          </div>
+          <div class="rng">
+            <label class="rng__k" for="lab-days"><span>Horizon</span><output for="lab-days" data-lab-val="days"></output></label>
+            <input id="lab-days" type="range" min="1" max="30" step="1" value="7" data-lab-in="days">
+          </div>
+          <div class="rng">
+            <label class="rng__k" for="lab-width"><span>Range width</span><output for="lab-width" data-lab-val="width"></output></label>
+            <input id="lab-width" type="range" min="0" max="100" step="0.1" value="56" data-lab-in="width">
+          </div>
+            <button class="btn btn--outline" type="button" data-lab-fit>Size it by volatility</button>
+          </div>
+          <dl class="lab__stats">
+          <div><dt>Time in range</dt><dd data-lab-stat="inside">0</dd><p>Average over the horizon</p></div>
+          <div><dt>Capital efficiency</dt><dd data-lab-stat="eff">0</dd><p>Liquidity per dollar while in range</p></div>
+          <div><dt>Fees vs full range</dt><dd data-lab-stat="fees">0</dd><p>Efficiency × time in range</p></div>
+          <div><dt>Re-centres</dt><dd data-lab-stat="recentre">0</dd><p>Expected, if re-bracketed near the edge</p></div>
+          <div><dt>Loss at the edge</dt><dd data-lab-stat="loss">0</dd><p>Against holding, when price gets there</p></div>
+          </dl>
+          <span class="corner corner--tl" aria-hidden="true"></span>
+          <span class="corner corner--tr" aria-hidden="true"></span>
+          <span class="corner corner--bl" aria-hidden="true"></span>
+          <span class="corner corner--br" aria-hidden="true"></span>
+        </div>
+        <p class="lab__cap">Simulated paths on textbook concentrated-liquidity math: a price with no drift, one fixed range, gas and swap costs left out. It shows the trade-off. It is not Cherry's production model or a forecast.</p>
       </div>
     </section>
 
@@ -141,17 +235,14 @@
     <section class="phase ruled" id="phase-3" aria-labelledby="ph3-title">
       <div class="wrap phase__grid">
         <div class="phase__text reveal">
-          <p class="eyebrow">Phase 03</p>
           <h2 id="ph3-title">On-chain hedge: automated delta-neutral execution</h2>
-          <p>To protect depositors against sustained directional trends, our smart contract modules trigger delta-hedging swaps. These micro-hedges neutralize price exposure during sharp momentum shifts.</p>
-          <p>By algorithmically maintaining a balanced delta profile across decentralized debt venues and perpetual swaps, Cherry safeguards principal capital across highly volatile market regimes.</p>
+          <p>When a trend persists, smart contract modules open a hedge on a lending market or with a perpetual. It offsets the delta of the range, so a sharp move leaves the net exposure close to neutral.</p>
         </div>
         <figure class="fig reveal">
           <div class="fig__frame">
-            <div class="fig__head"><span>Delta-neutral hedging execution flow</span><span>Fig. 03</span></div>
             <canvas data-phase="delta" role="img" aria-label="The range position's delta drifts with price; a stepped hedge offsets it so net delta stays inside a tolerance band around zero"></canvas>
           </div>
-          <figcaption>Simulated. White is the range's delta, cherry the hedge, dashed the net exposure kept inside the tolerance band.</figcaption>
+          <figcaption>Simulated. White is the range's delta, cherry the hedge that mirrors it. The line between them is net exposure, kept inside the tolerance band.</figcaption>
         </figure>
       </div>
     </section>
@@ -161,47 +252,43 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">Three ways to hedge</p>
             <h2 id="hedge-title">One range engine, three hedge designs</h2>
             <p class="lead-p">Every strategy runs the same range model. They differ in where the hedge lives and when it is switched on.</p>
           </div>
+          <canvas class="sec-head__art" data-object="gears" role="img" aria-label="Three meshed gears: the range engine drives the hedge and the fees"></canvas>
         </header>
         <div class="hedge-list">
           <div class="hedge reveal" data-hedge>
             <div class="hedge__info">
               <h3>Aave Simple</h3>
-              <span class="tag">Hedge: on demand · Aave</span>
               <p>A range position on the pool. When the model flags a persistent trend, the vault borrows the volatile asset on Aave and sells it.</p>
             </div>
             <ol class="hstates">
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Calm</span><span>01</span></span><strong>No hedge</strong><span class="hstate__bar"><i></i></span><p>Price trades inside the range. The vault earns fees with no borrow open.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Trend</span><span>02</span></span><strong>Hedged</strong><span class="hstate__bar"><i></i></span><p>An Aave borrow offsets the range's exposure while the trend lasts.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Trend fades</span><span>03</span></span><strong>Hedge closed</strong><span class="hstate__bar"><i></i></span><p>The borrow is repaid and the vault returns to pure range provision.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>No hedge</strong><span class="hstate__bar"><i></i></span><p>Price trades inside the range. The vault earns fees with no borrow open.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Hedged</strong><span class="hstate__bar"><i></i></span><p>An Aave borrow offsets the range's exposure while the trend lasts.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Hedge closed</strong><span class="hstate__bar"><i></i></span><p>The borrow is repaid and the vault returns to pure range provision.</p></li>
             </ol>
           </div>
           <div class="hedge reveal" data-hedge>
             <div class="hedge__info">
               <h3>Lighter Simple</h3>
-              <span class="tag">Hedge: on demand · Lighter</span>
-              <p>The same range position, hedged with a short perpetual on Lighter when a trend persists.</p>
-              <p class="hedge__pause">Deposits and withdrawals pause while the hedge is open.</p>
+              <p>The same range position, hedged with a short perpetual on Lighter when a trend persists. Deposits and withdrawals pause while the hedge is open.</p>
             </div>
             <ol class="hstates">
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Calm</span><span>01</span></span><strong>No hedge</strong><span class="hstate__bar"><i></i></span><p>Price trades inside the range. No perpetual position is open.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Trend</span><span>02</span></span><strong>Hedged</strong><span class="hstate__bar"><i></i></span><p>A short perpetual offsets the range's exposure. Vault flows are paused.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Trend fades</span><span>03</span></span><strong>Hedge closed</strong><span class="hstate__bar"><i></i></span><p>The perpetual is closed and settled. Deposits and withdrawals resume.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>No hedge</strong><span class="hstate__bar"><i></i></span><p>Price trades inside the range. No perpetual position is open.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Hedged</strong><span class="hstate__bar"><i></i></span><p>A short perpetual offsets the range's exposure. Vault flows are paused.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Hedge closed</strong><span class="hstate__bar"><i></i></span><p>The perpetual is closed and settled. Deposits and withdrawals resume.</p></li>
             </ol>
           </div>
           <div class="hedge reveal" data-hedge>
             <div class="hedge__info">
               <h3>Aave DNS</h3>
-              <span class="tag">Hedge: always on</span>
               <p>Delta-neutral from the first deposit: the range is paired with a standing Aave borrow that is resized as price moves.</p>
             </div>
             <ol class="hstates">
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Always</span><span>01</span></span><strong>Always hedged</strong><span class="hstate__bar"><i></i></span><p>The volatile leg is borrowed on Aave against stablecoin collateral.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Drift</span><span>02</span></span><strong>Price moves</strong><span class="hstate__bar"><i></i></span><p>As price moves, the range's delta drifts away from the borrow.</p></li>
-              <li class="hstate" tabindex="0" data-state><span class="hstate__k"><span>Rebalance</span><span>03</span></span><strong>Adjust</strong><span class="hstate__bar"><i></i></span><p>The vault resizes the borrow to bring net delta back to zero.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Always hedged</strong><span class="hstate__bar"><i></i></span><p>The volatile leg is borrowed on Aave against stablecoin collateral.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Price moves</strong><span class="hstate__bar"><i></i></span><p>As price moves, the range's delta drifts away from the borrow.</p></li>
+              <li class="hstate" tabindex="0" data-state><strong>Adjust</strong><span class="hstate__bar"><i></i></span><p>The vault resizes the borrow to bring net delta back to zero.</p></li>
             </ol>
           </div>
         </div>
@@ -255,31 +342,33 @@
         </nav>
         <nav aria-label="Docs">
           <h3>Docs</h3>
-          <a href="#">Architecture</a>
-          <a href="#">API Reference</a>
-          <a href="#">Whitepaper</a>
-          <a href="#">GitHub</a>
+          <a href="methodology.html">Architecture</a>
+          <a href="security.html">Security</a>
+          <a href="faq.html">FAQ</a>
+          <a data-link="api">API Reference</a>
+          <a data-link="whitepaper">Whitepaper</a>
+          <a data-link="github">GitHub</a>
         </nav>
         <nav aria-label="Contracts">
           <h3>Contracts</h3>
-          <a href="#">Ethereum Mainnet</a>
-          <a href="#">Arbitrum One</a>
-          <a href="#">Base</a>
-          <a href="#">Optimism</a>
+          <a href="track-record.html#verify">Ethereum Mainnet</a>
+          <a href="track-record.html#verify">Arbitrum One</a>
+          <a href="track-record.html#verify">Base</a>
+          <a data-link="optimism">Optimism</a>
         </nav>
         <nav aria-label="Socials">
           <h3>Socials</h3>
-          <a href="#">X / Twitter</a>
-          <a href="#">LinkedIn</a>
-          <a href="#">Telegram</a>
-          <a href="#">Discord</a>
+          <a data-link="x">X / Twitter</a>
+          <a data-link="linkedin">LinkedIn</a>
+          <a data-link="telegram">Telegram</a>
+          <a data-link="discord">Discord</a>
         </nav>
         <nav aria-label="Legal">
           <h3>Legal</h3>
-          <a href="#">Terms of Service</a>
-          <a href="#">Privacy Policy</a>
-          <a href="#">Risk Disclosure</a>
-          <a href="#">Cookie Policy</a>
+          <a href="terms.html">Terms of Service</a>
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="risk.html">Risk Disclosure</a>
+          <a href="privacy.html#cookies">Cookie Policy</a>
         </nav>
       </div>
       <div class="foot__legal">
@@ -287,15 +376,23 @@
         <p>&copy; 2026 Cherry on Finance. All rights reserved.</p>
       </div>
     </div>
-    <div class="foot__giant" aria-hidden="true"><div class="foot__mark" data-giant></div></div>
+    <div class="foot__giant" aria-hidden="true"><canvas data-wordmark></canvas></div>
   </footer>
 
+  <script src="js/links.js"></script>
+  <script src="js/fit.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/flow.js"></script>
   <script src="js/grid.js"></script>
   <script src="js/glyph-marks.js"></script>
   <script src="js/diagrams.js"></script>
   <script src="js/glyph-kit.js"></script>
   <script src="js/glyph-heroes.js"></script>
+  <script src="js/glyph-objects.js"></script>
+  <script src="js/glyph-phases.js"></script>
+  <script src="js/range-lab.js"></script>
+  <script src="js/glyph-outro.js"></script>
+  <script src="js/lines.js"></script>
   <script src="js/word-reveal.js"></script>
   <script src="js/main.js"></script>
   <script src="js/pages.js"></script>

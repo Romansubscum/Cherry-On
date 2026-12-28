@@ -36,10 +36,9 @@
       opts.draw(ctx, W, H, now / 1000, dt);
     }
     function size() {
-      var r = canvas.getBoundingClientRect();
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = r.width; H = r.height;
-      canvas.width = Math.max(1, Math.round(W * dpr)); canvas.height = Math.max(1, Math.round(H * dpr));
+      var f = C.fit(canvas);
+      dpr = f.dpr; W = f.w; H = f.h;
+      canvas.width = f.W; canvas.height = f.H;
       if (opts.resize) opts.resize(W, H);
       paint(performance.now(), 0);
     }
@@ -65,6 +64,7 @@
     document.addEventListener('visibilitychange', sync);
     var rt = 0;
     new ResizeObserver(function () { clearTimeout(rt); rt = setTimeout(size, 60); }).observe(canvas);
+    C.keepFit(canvas, size);
     var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 10px "Geist Mono"') : Promise.resolve();
     fontsP.then(size, size);
     return {
@@ -312,7 +312,7 @@
           ctx.strokeStyle = ink(0.4);
           ctx.beginPath(); ctx.moveTo(p.x + 0.5, padT); ctx.lineTo(p.x + 0.5, padT + plotH); ctx.stroke();
           var up = last * Math.exp(sh * Math.sqrt(kk)), dn = last * Math.exp(-sh * Math.sqrt(kk));
-          label(ctx, '±1σ  ' + C.fmt(dn, 0) + ' – ' + C.fmt(up, 0), clamp(p.x, 120, W - 120), padT - 14, { align: 'center', color: '#fff', plate: 'rgba(19,20,22,.92)', stroke: red(0.55) });
+          label(ctx, '±1σ  ' + C.fmt(dn, 0) + ' to ' + C.fmt(up, 0), clamp(p.x, 120, W - 120), padT - 14, { align: 'center', color: '#fff', plate: 'rgba(19,20,22,.92)', stroke: red(0.55) });
         }
       }
     });
@@ -345,7 +345,7 @@
         ghost = { lo: dLo, hi: dHi }; ghostT = 1;
         lo = price - half; hi = price + half;
         count++; cooldown = 1.4;
-        log.unshift({ text: 'RE-BRACKET  ' + C.fmt(lo, 1) + ' – ' + C.fmt(hi, 1), a: 1 });
+        log.unshift({ text: 'RE-BRACKET  ' + C.fmt(lo, 1) + ' to ' + C.fmt(hi, 1), a: 1 });
         if (log.length > 3) log.pop();
       }
     }
@@ -413,7 +413,7 @@
         }
         // readouts
         label(ctx, 'ACTIVE RANGE', padL, 22, { color: ink(0.45), size: 9 });
-        label(ctx, C.fmt(lo, 1) + ' – ' + C.fmt(hi, 1), padL, 40, { color: '#fff', size: 13 });
+        label(ctx, C.fmt(lo, 1) + ' to ' + C.fmt(hi, 1), padL, 40, { color: '#fff', size: 13 });
         if (W > 480) {
           label(ctx, 'TIME IN RANGE', padL + 190, 22, { color: ink(0.45), size: 9 });
           label(ctx, (samples ? inRange / samples * 100 : 100).toFixed(1) + '%', padL + 190, 40, { color: '#fff', size: 13 });
@@ -687,7 +687,12 @@
         // legend
         var lg = kind === 'note' ? [['REALIZED', ink(0.9)], ['IMPLIED', SOFT], ['RANGE WIDTH', red(0.6)]]
           : [['AAVE SIMPLE', CHERRY], ['LIGHTER SIMPLE', ink(0.85)], ['AAVE DNS', ink(0.4)]];
-        var lx = padL + 8;
+        ctx.font = '500 9px ' + MONO;
+        var lwOf = function () { return lg.reduce(function (s, e) { return s + 14 + ctx.measureText(e[0]).width + 16; }, -16); };
+        // a phone too narrow for the row: it starts further left, and the names shorten
+        if (kind === 'note') { if (lwOf() > W - padR - padL - 8) lg[2][0] = 'RANGE'; }
+        else if (lwOf() > W - padR) { lg[0][0] = 'AAVE S'; lg[1][0] = 'LIGHTER S'; lg[2][0] = 'DNS'; }
+        var lx = Math.max(0, Math.min(padL + 8, W - padR - lwOf()));
         lg.forEach(function (e) {
           ctx.fillStyle = e[1]; ctx.fillRect(lx, padT + 6, 10, 2);
           label(ctx, e[0], lx + 14, padT + 10, { color: ink(0.55), size: 9 });
@@ -835,8 +840,8 @@
         // readout, top right; a re-bracket replaces the last line briefly
         var since = t - rebrT;
         label(ctx, 'VAULT RANGE', W - 16, 26, { align: 'right', color: ink(0.5), size: 9 });
-        label(ctx, C.fmt(usd(cur.lo), 0) + ' – ' + C.fmt(usd(cur.hi), 0), W - 16, 44, { align: 'right', color: '#fff', size: 15 });
-        if (since < 1.8) label(ctx, 'RE-BRACKET  ' + C.fmt(usd(cur.lo), 1) + ' – ' + C.fmt(usd(cur.hi), 1), W - 16, 62, { align: 'right', color: 'rgba(255,140,156,' + (0.4 + 0.6 * (1 - since / 1.8)) + ')', size: 9 });
+        label(ctx, C.fmt(usd(cur.lo), 0) + ' to ' + C.fmt(usd(cur.hi), 0), W - 16, 44, { align: 'right', color: '#fff', size: 15 });
+        if (since < 1.8) label(ctx, 'RE-BRACKET  ' + C.fmt(usd(cur.lo), 1) + ' to ' + C.fmt(usd(cur.hi), 1), W - 16, 62, { align: 'right', color: 'rgba(255,140,156,' + (0.4 + 0.6 * (1 - since / 1.8)) + ')', size: 9 });
         else label(ctx, 'RE-BRACKETS  ' + count, W - 16, 62, { align: 'right', color: SOFT, size: 9 });
       }
     });
@@ -860,7 +865,7 @@
       var m = C.feed.get(pair) || C.feed.pools[0];
       var ev;
       if (roll < 0.36) ev = { type: 'FEES', col: '#6ee7a0', detail: pair + '  +$' + C.fmt(300 + r() * 2400, 2) };
-      else if (roll < 0.62) ev = { type: 'REBALANCE', col: SOFT, detail: pair + '  ' + C.feed.quote(m, 'range').replace('-', ' – ') };
+      else if (roll < 0.62) ev = { type: 'REBALANCE', col: SOFT, detail: pair + '  ' + C.feed.quote(m, 'range').replace('-', ' to ') };
       else if (roll < 0.8) ev = { type: 'HEDGE ADJ', col: ink(0.9), detail: (ch.k === 'ARB' ? 'Perp ' : 'Aave borrow ') + (r() < 0.5 ? '+' : '−') + (0.1 + r() * 2).toFixed(2) + ' ' + pair.split('/')[0] };
       else if (roll < 0.92) ev = { type: 'DEPOSIT', col: ink(0.6), detail: 'USDC  +' + C.fmt(25000 + ((r() * 40) | 0) * 5000, 0) };
       else ev = { type: 'WITHDRAW', col: ink(0.6), detail: 'USDT  −' + C.fmt(10000 + ((r() * 30) | 0) * 5000, 0) };
@@ -922,6 +927,7 @@
     });
   }
 
+  C.noteSeries = noteSeries;
   C.Stage = Stage;
   C.LiquidityField = LiquidityField;
   C.EventTape = EventTape;

@@ -3,19 +3,88 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- page transition: the next page rises as one sheet, this one sinks; going back reverses it.
+       Inline and first in <head>: Chrome decides at the first frame whether a page takes part. -->
+  <style>
+    @view-transition { navigation: auto; }
+    .nav { view-transition-name: nav; }
+    .vt-on .vt-edge { view-transition-name: edge; }
+    ::view-transition { background: #070708; }
+    ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+    ::view-transition-old(root) { animation: vt-sink .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-new(root) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both; }
+    ::view-transition-group(edge) { animation: none; }
+    ::view-transition-new(edge) { animation: vt-rise .9s cubic-bezier(.77, 0, .175, 1) both, vt-out .9s linear both; }
+    ::view-transition-group(nav) { z-index: 2; animation: none; }
+    ::view-transition-old(nav), ::view-transition-new(nav) { animation-duration: .4s; animation-fill-mode: both; }
+    html:active-view-transition-type(back)::view-transition-old(root) { z-index: 1; animation-name: vt-drop; }
+    html:active-view-transition-type(back)::view-transition-new(root) { animation-name: vt-surface; }
+    html:active-view-transition-type(back)::view-transition-new(edge) { animation-name: vt-drop, vt-in; }
+    @keyframes vt-rise { from { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-drop { to { transform: translate3d(0, 100%, 0); } }
+    @keyframes vt-sink { to { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-surface { from { transform: translate3d(0, -9%, 0) scale(.955); filter: brightness(.3); } }
+    @keyframes vt-out { 82% { opacity: 1; } to { opacity: 0; } }
+    @keyframes vt-in { from { opacity: 0; } 12% { opacity: 1; } }
+    @keyframes vt-fade { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root), html:active-view-transition-type(back)::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root), html:active-view-transition-type(back)::view-transition-new(root) { animation: vt-fade .2s ease both !important; }
+      .vt-on .vt-edge { view-transition-name: none; }
+    }
+  </style>
+  <script>
+    // __arrive resolves when the page is about to land; the headline waits for it (js/main.js)
+    (function () {
+      var root = document.documentElement, done;
+      // hidden-until-revealed copy must be hidden from the very first frame; shown anyway if the scripts never arrive
+      root.classList.remove('no-js');
+      setTimeout(function () { if (!root.classList.contains('js-ok')) root.classList.add('no-js'); }, 7000);
+      window.__arrive = new Promise(function (r) { done = r; });
+      if (!('PageRevealEvent' in window)) return done();
+      function quiet(vt) { [vt.ready, vt.finished, vt.updateCallbackDone].forEach(function (p) { p.catch(function () {}); }); }
+      addEventListener('pagereveal', function (e) {
+        var vt = e.viewTransition, a = window.navigation && navigation.activation;
+        if (!vt) return done();
+        quiet(vt);
+        if (a && a.navigationType === 'traverse' && a.from && a.entry && a.from.index > a.entry.index) vt.types.add('back');
+        root.classList.add('vt-on');
+        vt.ready.then(function () { setTimeout(done, 520); }, done);
+        function off() { root.classList.remove('vt-on'); done(); }
+        vt.finished.then(off, off);
+      });
+      addEventListener('pageswap', function (e) { if (e.viewTransition) quiet(e.viewTransition); });
+      setTimeout(done, 2600);
+    })();
+  </script>
   <title>Strategies | CherryOn</title>
   <meta name="description" content="Cherry strategies described by mechanism and risk, not by return: Aave Simple, Lighter Simple and Aave DNS, their pools and what they cost.">
   <meta name="theme-color" content="#131416">
   <meta property="og:title" content="Strategies | CherryOn">
   <meta property="og:description" content="Cherry strategies described by mechanism and risk, not by return: Aave Simple, Lighter Simple and Aave DNS, their pools and what they cost.">
+  <!-- share -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CherryOn">
+  <meta property="og:url" content="https://cherryon-seven.vercel.app/strategies.html">
+  <meta property="og:image" content="https://cherryon-seven.vercel.app/assets/og/strategies.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A pair of scales: the range position on one pan, the hedge on the other">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://cherryon-seven.vercel.app/strategies.html">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://cherryon-seven.vercel.app/"},{"@type":"ListItem","position":2,"name":"Strategies","item":"https://cherryon-seven.vercel.app/strategies.html"}]}</script>
+  <!-- /share -->
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@400&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="assets/fonts/montserrat-latin-400-v31.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-v4.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/geist-mono-latin-v6.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/pages.css">
+  <script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
 <body>
+  <i class="vt-edge" aria-hidden="true"></i>
   <a class="skip" href="#main">Skip to content</a>
 
   <!-- ============ NAV ============ -->
@@ -52,6 +121,7 @@
       <a href="strategies.html" aria-current="page">Strategies</a>
       <a href="track-record.html">Track record</a>
       <a href="resources.html">Resources</a>
+      <p class="menu__more"><a href="security.html">Security</a><a href="faq.html">FAQ</a><a href="access.html">Request access</a></p>
       <a class="btn btn--outline" href="app/index.html">Launch app<svg class="btn__ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6.5 5H11v4.5" /></svg></a>
     </div>
   </header>
@@ -62,28 +132,14 @@
     <section class="phero" aria-labelledby="page-title">
       <div class="frame phero__frame" data-phero>
         <canvas data-grid aria-hidden="true"></canvas>
-        <canvas class="phero__art" data-liqfield role="img" aria-label="Pool liquidity across price over time; the vault's concentrated range, in cherry, re-brackets as price moves"></canvas>
-        <!-- PROTOTYPE: pick the hero object, remove once chosen -->
-        <div class="phero__variant" data-no-drag>
-          <div class="seg" role="radiogroup" aria-label="Hero object (prototype)" data-seg="hero-obj">
-            <button type="button" role="radio" aria-checked="true" data-value="scales">Scales</button>
-            <button type="button" role="radio" aria-checked="false" data-value="vault">Vault</button>
-            <button type="button" role="radio" aria-checked="false" data-value="gears">Gears</button>
-            <span class="seg__thumb" aria-hidden="true"></span>
-          </div>
-        </div>
+        <canvas class="phero__art" data-object="scales" role="img" aria-label="A pair of scales: the range position on one pan, the hedge on the other"></canvas>
         <span class="corner corner--tl" aria-hidden="true"></span>
         <span class="corner corner--tr" aria-hidden="true"></span>
         <span class="corner corner--bl" aria-hidden="true"></span>
         <span class="corner corner--br" aria-hidden="true"></span>
         <div class="phero__body">
-          <p class="eyebrow reveal-hero">Strategies</p>
-          <h1 class="phero__title reveal-hero" id="page-title">Strategy mechanisms and&nbsp;risk</h1>
-          <p class="phero__lead reveal-hero">Strategies described by mechanism and risk, not by return.</p>
-          <div class="phero__meta reveal-hero">
-            <span class="tag">Private pilot: approved wallets only</span>
-            <span class="phero__note">Deposit USDC or USDT and receive shares.</span>
-          </div>
+          <h1 class="phero__title phero__title--wide reveal-hero" id="page-title">Strategy mechanisms and&nbsp;risk</h1>
+          <p class="phero__lead reveal-hero">Deposit USDC or USDT and receive vault shares. During the private pilot, only approved wallets can deposit.</p>
         </div>
         <dl class="phero__stats phero__stats--side reveal-hero">
           <div><dt>Total value</dt><dd data-countup="412.8" data-dp="1" data-prefix="$" data-suffix="M">$412.8M</dd></div>
@@ -99,17 +155,15 @@
       <div class="wrap">
         <header class="sec-head reveal">
           <div>
-            <p class="eyebrow">Active strategies</p>
-            <h2 id="active-title">Three strategies, six&nbsp;pools</h2>
+            <h2 id="active-title">Strategies and their&nbsp;pools</h2>
+            <p class="sec-head__note">TVL, capacity and share prices are sample figures.</p>
           </div>
-          <p class="sec-head__meta">Sample figures</p>
         </header>
         <div class="sgroups">
           <!-- Aave Simple -->
           <article class="sgroup">
             <div class="sgroup__head reveal">
               <h3>Aave Simple</h3>
-              <span class="tag">Hedge: on demand (on Aave)</span>
               <p>Concentrated range on the pool. A short via Aave borrowing opens only when the model flags a persistent trend.</p>
               <a class="textlink textlink--muted" href="methodology.html#hedging">
                 View mechanism
@@ -118,8 +172,8 @@
             </div>
             <div class="pools">
               <div class="pool reveal" data-strat data-seed="11" data-drift="0.0019" data-vol="0.008">
-                <p class="pool__pair">ETH / USDC<span>·</span>Ethereum<span>·</span>0.30%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag tag--hot">Hedge open</span></div>
+                <p class="pool__pair"><b>ETH / USDC</b><span>Ethereum, 0.30% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--hot">Hedge open</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$96.4M</dd></div>
@@ -132,8 +186,8 @@
                 </a>
               </div>
               <div class="pool reveal" data-strat data-seed="23" data-drift="0.0016" data-vol="0.007">
-                <p class="pool__pair">WBTC / USDC<span>·</span>Ethereum<span>·</span>0.30%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag">Hedge closed</span></div>
+                <p class="pool__pair"><b>WBTC / USDC</b><span>Ethereum, 0.30% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--idle">Hedge closed</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$71.2M</dd></div>
@@ -151,7 +205,6 @@
           <article class="sgroup">
             <div class="sgroup__head reveal">
               <h3>Lighter Simple</h3>
-              <span class="tag">Hedge: on demand (on Lighter)</span>
               <p>Same range engine, hedged with a short perpetual on Lighter. Deposits and withdrawals pause while the hedge is open.</p>
               <a class="textlink textlink--muted" href="methodology.html#hedging">
                 View mechanism
@@ -160,9 +213,8 @@
             </div>
             <div class="pools">
               <div class="pool reveal" data-strat data-seed="5" data-drift="0.0024" data-vol="0.011">
-                <p class="pool__pair">ETH / USDC<span>·</span>Arbitrum<span>·</span>0.05%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag tag--hot">Hedge open</span></div>
-                <ul class="pool__flows" aria-label="Vault flows"><li class="is-closed">Deposits closed</li><li class="is-closed">Withdrawals closed</li></ul>
+                <p class="pool__pair"><b>ETH / USDC</b><span>Arbitrum, 0.05% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--hot">Hedge open</span><span class="tag tag--warn">Flows paused</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$58.9M</dd></div>
@@ -175,9 +227,8 @@
                 </a>
               </div>
               <div class="pool reveal" data-strat data-seed="31" data-drift="0.0013" data-vol="0.012">
-                <p class="pool__pair">ARB / USDC<span>·</span>Arbitrum<span>·</span>0.30%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag">Hedge closed</span></div>
-                <ul class="pool__flows" aria-label="Vault flows"><li class="is-open">Deposits open</li><li class="is-open">Withdrawals open</li></ul>
+                <p class="pool__pair"><b>ARB / USDC</b><span>Arbitrum, 0.30% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--idle">Hedge closed</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$44.6M</dd></div>
@@ -195,7 +246,6 @@
           <article class="sgroup">
             <div class="sgroup__head reveal">
               <h3>Aave DNS</h3>
-              <span class="tag">Hedge: always on</span>
               <p>Delta-neutral at all times: the range is paired with a standing Aave borrow, resized as price moves.</p>
               <a class="textlink textlink--muted" href="methodology.html#hedging">
                 View mechanism
@@ -204,8 +254,8 @@
             </div>
             <div class="pools">
               <div class="pool reveal" data-strat data-seed="47" data-drift="0.0011" data-vol="0.003">
-                <p class="pool__pair">ETH / USDC<span>·</span>Base<span>·</span>0.05%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag tag--hot">Always hedged</span></div>
+                <p class="pool__pair"><b>ETH / USDC</b><span>Base, 0.05% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--hot">Always hedged</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$86.1M</dd></div>
@@ -218,8 +268,8 @@
                 </a>
               </div>
               <div class="pool reveal" data-strat data-seed="59" data-drift="0.001" data-vol="0.0028">
-                <p class="pool__pair">cbBTC / USDC<span>·</span>Base<span>·</span>0.05%</p>
-                <div class="pool__tags"><span class="tag">Deployed</span><span class="tag tag--live">In range</span><span class="tag tag--hot">Always hedged</span></div>
+                <p class="pool__pair"><b>cbBTC / USDC</b><span>Base, 0.05% fee tier</span></p>
+                <div class="pool__tags"><span class="tag tag--live">In range</span><span class="tag tag--hot">Always hedged</span></div>
                 <div class="strat__chart" data-chart></div>
                 <dl class="pool__figs">
                   <div class="pool__fig"><dt>TVL</dt><dd>$55.6M</dd></div>
@@ -238,10 +288,9 @@
         <!-- what it costs -->
         <div class="costs reveal">
           <div class="costs__copy">
-            <p class="eyebrow">What it costs</p>
             <h3 class="costs__title">One fee: performance</h3>
             <p class="costs__text">Charged on profit only, and only when you withdraw.</p>
-            <a class="textlink textlink--muted" href="#">
+            <a class="textlink textlink--muted" href="faq.html#fees">
               Read the FAQ
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>
             </a>
@@ -254,10 +303,18 @@
             <ol class="costs__time">
               <li><i></i>Deposit</li>
               <li><i></i>Hold</li>
-              <li class="is-fee"><i></i>Withdraw · fee charged</li>
+              <li class="is-fee"><i></i>Withdraw<span class="costs__sep"> · </span><span class="nb">fee charged</span></li>
             </ol>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ============ RISK ============ -->
+    <section class="riskband ruled" aria-label="Risk disclosure">
+      <div class="wrap riskband__in reveal">
+        <p>You can lose capital through price moves, impermanent loss, contract failure, thin liquidity and slow execution. The disclosure sets out the limits for each.</p>
+        <a class="btn btn--light" href="risk.html">Read full risk disclosure</a>
       </div>
     </section>
 
@@ -296,31 +353,33 @@
         </nav>
         <nav aria-label="Docs">
           <h3>Docs</h3>
-          <a href="#">Architecture</a>
-          <a href="#">API Reference</a>
-          <a href="#">Whitepaper</a>
-          <a href="#">GitHub</a>
+          <a href="methodology.html">Architecture</a>
+          <a href="security.html">Security</a>
+          <a href="faq.html">FAQ</a>
+          <a data-link="api">API Reference</a>
+          <a data-link="whitepaper">Whitepaper</a>
+          <a data-link="github">GitHub</a>
         </nav>
         <nav aria-label="Contracts">
           <h3>Contracts</h3>
-          <a href="#">Ethereum Mainnet</a>
-          <a href="#">Arbitrum One</a>
-          <a href="#">Base</a>
-          <a href="#">Optimism</a>
+          <a href="track-record.html#verify">Ethereum Mainnet</a>
+          <a href="track-record.html#verify">Arbitrum One</a>
+          <a href="track-record.html#verify">Base</a>
+          <a data-link="optimism">Optimism</a>
         </nav>
         <nav aria-label="Socials">
           <h3>Socials</h3>
-          <a href="#">X / Twitter</a>
-          <a href="#">LinkedIn</a>
-          <a href="#">Telegram</a>
-          <a href="#">Discord</a>
+          <a data-link="x">X / Twitter</a>
+          <a data-link="linkedin">LinkedIn</a>
+          <a data-link="telegram">Telegram</a>
+          <a data-link="discord">Discord</a>
         </nav>
         <nav aria-label="Legal">
           <h3>Legal</h3>
-          <a href="#">Terms of Service</a>
-          <a href="#">Privacy Policy</a>
-          <a href="#">Risk Disclosure</a>
-          <a href="#">Cookie Policy</a>
+          <a href="terms.html">Terms of Service</a>
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="risk.html">Risk Disclosure</a>
+          <a href="privacy.html#cookies">Cookie Policy</a>
         </nav>
       </div>
       <div class="foot__legal">
@@ -328,16 +387,21 @@
         <p>&copy; 2026 Cherry on Finance. All rights reserved.</p>
       </div>
     </div>
-    <div class="foot__giant" aria-hidden="true"><div class="foot__mark" data-giant></div></div>
+    <div class="foot__giant" aria-hidden="true"><canvas data-wordmark></canvas></div>
   </footer>
 
+  <script src="js/links.js"></script>
+  <script src="js/fit.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/flow.js"></script>
   <script src="js/grid.js"></script>
   <script src="js/glyph-marks.js"></script>
   <script src="js/diagrams.js"></script>
   <script src="js/glyph-kit.js"></script>
   <script src="js/glyph-heroes.js"></script>
   <script src="js/glyph-objects.js"></script>
+  <script src="js/glyph-outro.js"></script>
+  <script src="js/lines.js"></script>
   <script src="js/word-reveal.js"></script>
   <script src="js/main.js"></script>
   <script src="js/pages.js"></script>

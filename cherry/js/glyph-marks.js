@@ -250,7 +250,7 @@
     // rasterise the logo once and crop it to its visible pixels, so every mark fills its box
     function prepareLogo(img) {
       var t = document.createElement('canvas'); t.width = t.height = 256;
-      var x = t.getContext('2d');
+      var x = t.getContext('2d', { willReadFrequently: true });   // read back below: keep it off the GPU
       var iw = img.naturalWidth || img.width || 256, ih = img.naturalHeight || img.height || 256;
       var k = Math.min(256 / iw, 256 / ih);
       x.drawImage(img, (256 - iw * k) / 2, (256 - ih * k) / 2, iw * k, ih * k);
@@ -272,7 +272,7 @@
     function source(artW, artH) {
       var off = document.createElement('canvas');
       off.width = Math.max(1, Math.round(artW)); off.height = Math.max(1, Math.round(artH));
-      var c = off.getContext('2d');
+      var c = off.getContext('2d', { willReadFrequently: true });
       var s = Math.min(off.width, off.height);
       c.save();
       c.translate((off.width - s) / 2, (off.height - s) / 2);
@@ -300,11 +300,10 @@
     }
 
     function build() {
-      var rect = canvas.getBoundingClientRect();
-      if (rect.width < 2 || rect.height < 2) return;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = rect.width; H = rect.height;
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      var f = C.fit(canvas);
+      if (f.w < 2 || f.h < 2) return;
+      dpr = f.dpr; W = f.w; H = f.h;
+      canvas.width = f.W; canvas.height = f.H;
       // smaller glyphs in short art areas keep the mark's resolution
       fs = H < 120 ? 4.8 : H < 170 ? 5.4 : W < 300 ? 6.2 : 6.8;
       idleMs = H < 120 ? 160 : 110;
@@ -426,9 +425,9 @@
     document.addEventListener('visibilitychange', sync);
     var rs = 0;
     new ResizeObserver(function () { clearTimeout(rs); rs = setTimeout(build, 80); }).observe(canvas);
+    C.keepFit(canvas, function () { if (built) build(); });
 
-    var fontsP = document.fonts && document.fonts.load ? document.fonts.load('500 8px "Geist Mono"') : Promise.resolve();
-    fontsP.then(function () {
+    C.fonts('500 8px "Geist Mono"').then(function () {
       if (!logoSrc) { build(); return; }
       var img = new Image();
       img.onload = function () {
